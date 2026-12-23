@@ -55,7 +55,7 @@ public sealed partial class SongsPage : Page
             "recent" => "Recently Played",
             "downloads" => "Downloads",
             "offline" => "Ready Offline",
-            "mix" => "Your Mix",
+            "mix" => "Daily mix",
             _ => "Liked Songs",
         };
         var (glyph, tint) = _source switch

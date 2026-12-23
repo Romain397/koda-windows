@@ -23,7 +23,6 @@ public sealed class PageCache
     private readonly Dictionary<string, object> _loading = [];
     private readonly TimeSpan _lifetime;
     private readonly int _limit;
-    private int _generation;
 
     public PageCache(TimeSpan? lifetime = null, int limit = 40)
     {
@@ -35,7 +34,6 @@ public sealed class PageCache
     public async Task<T> Value<T>(string key, Func<Task<T>> load)
     {
         Lazy<Task<T>> task;
-        int generation;
         lock (_lock)
         {
             if (_entries.TryGetValue(key, out var entry) && DateTimeOffset.UtcNow - entry.At < _lifetime
@@ -53,7 +51,6 @@ public sealed class PageCache
                 task = new Lazy<Task<T>>(load);
                 _loading[key] = task;
             }
-            generation = _generation;
         }
 
         try
@@ -61,9 +58,8 @@ public sealed class PageCache
             var value = await task.Value.ConfigureAwait(false);
             lock (_lock)
             {
-                // A RemoveAll while this load ran means the caller asked for a fresh fetch;
-                // the answer still goes to this caller but is not kept.
-                if (generation == _generation)
+                // An invalidated load still answers its callers but cannot replace a newer entry.
+                if (_loading.TryGetValue(key, out var current) && current == task)
                 {
                     _entries[key] = new Entry(value!, DateTimeOffset.UtcNow);
                     if (_entries.Count > _limit) EvictOldestLocked();
@@ -80,13 +76,21 @@ public sealed class PageCache
         }
     }
 
+    public void Remove(string key)
+    {
+        lock (_lock)
+        {
+            _entries.Remove(key);
+            _loading.Remove(key);
+        }
+    }
+
     public void RemoveAll()
     {
         lock (_lock)
         {
             _entries.Clear();
             _loading.Clear();
-            _generation++;
         }
     }
 

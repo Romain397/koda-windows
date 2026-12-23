@@ -13,9 +13,21 @@ namespace Koda;
 /// </summary>
 public static class Program
 {
+#if KODA_PREVIEW
+    internal static bool IsPreview => true;
+#else
+    internal static bool IsPreview => false;
+#endif
+
     [STAThread]
     private static int Main(string[] args)
     {
+        if (IsPreview)
+        {
+            // Before settings, profiles, or any activation can resolve a storage path.
+            Environment.SetEnvironmentVariable("KODA_DATA", System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KodaPreview"));
+        }
         WinRT.ComWrappersSupport.InitializeComWrappers();
 
         if (SingleInstance.RedirectIfRunning(args))

@@ -6,6 +6,21 @@ namespace Koda.Core.Tests;
 public class CacheTests
 {
     [Fact]
+    public async Task InvalidatedLoadCannotOverwriteANewerPageOrFlushOtherPages()
+    {
+        var cache = new PageCache();
+        await cache.Value("other", () => Task.FromResult(1));
+        var pending = new TaskCompletionSource<int>();
+        var old = cache.Value("playlist", () => pending.Task);
+        cache.Remove("playlist");
+        await cache.Value("playlist", () => Task.FromResult(2));
+        pending.SetResult(0);
+        Assert.Equal(0, await old);
+        Assert.Equal(2, await cache.Value("playlist", () => Task.FromResult(3)));
+        Assert.Equal(1, await cache.Value("other", () => Task.FromResult(3)));
+    }
+
+    [Fact]
     public async Task PageCacheAnswersFromTheLoaderOnce()
     {
         var cache = new PageCache();

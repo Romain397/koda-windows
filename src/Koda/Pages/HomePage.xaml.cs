@@ -17,10 +17,10 @@ namespace Koda.Pages;
 
 /// <summary>
 /// Home, ported from the iOS/Mac HomeModel: the listener's own page first.
-/// Your Mix (radios of the top artists' favourite songs, woven by Taste) beside Quick
+/// Daily mix (radios of the top artists' favourite songs, woven by Taste) above Quick
 /// picks (songs like the last one played), then Recently played, Your top artists,
 /// Charts, and YouTube Music's own shelves below. Someone new gets trending songs in
-/// both places ("Start Here"). The last Home is a snapshot on F:, shown at once on a
+/// both places ("Start Here"). The last Home is a per-profile snapshot, shown on a
 /// cold start and refreshed in place; one under half an hour old is not refetched.
 /// </summary>
 public sealed partial class HomePage : Page
@@ -35,6 +35,11 @@ public sealed partial class HomePage : Page
     private static readonly JsonSerializerOptions SnapshotJson = new() { PropertyNameCaseInsensitive = true };
 
     private Saved? _state;
+    private int _navigation;
+    private ArtistRef[] _topArtists = [];
+    private AlbumSummary[] _albums = [];
+    private int _albumIndex;
+    private int _profileVersion = -1;
     private bool _loading;
     private Mix? _mix;
     private int _pickCount = 12;
@@ -43,6 +48,8 @@ public sealed partial class HomePage : Page
     public HomePage()
     {
         InitializeComponent();
+        Loaded += (_, _) => UpdateThemeButton();
+        ActualThemeChanged += (_, _) => UpdateThemeButton();
         SongMenu.Attach(Picks, () => _state?.Picks ?? []);
     }
 
@@ -57,7 +64,51 @@ public sealed partial class HomePage : Page
             _ => "Up late",
         };
 
-        _state ??= ReadSnapshot(Path.Combine(Profiles.ActiveFolder, "home-snapshot.json"));
+        _ = OpenAsync(++_navigation);
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs args)
+    {
+        _navigation++;
+        base.OnNavigatedFrom(args);
+    }
+
+    private async Task OpenAsync(int navigation)
+    {
+        var version = Profiles.HomeVersion;
+        var path = Path.Combine(Profiles.ActiveFolder, "home-snapshot.json");
+        var library = App.Library;
+        RefreshButton.IsEnabled = false;
+        // Compute the listening ranking once, away from the UI thread, for both
+        // the cached page and the refreshed mix and artist photos.
+        var cached = _profileVersion == version ? _state : null;
+        var (saved, taste, artists, albums) = await Task.Run(() =>
+        {
+            var ranking = Taste.From(library);
+            var stats = library.SongStats.Values;
+            return (cached ?? ReadSnapshot(path), ranking, TopArtists(stats, ranking), AlbumHighlights.MostPlayed(stats));
+        });
+        if (navigation != _navigation) return;
+        RefreshButton.IsEnabled = true;
+        if (Profiles.IsSwitching) return;
+        if (version != Profiles.HomeVersion)
+        {
+            _state = null;
+            _albumIndex = 0;
+            await RefreshAsync();
+            return;
+        }
+        if (_profileVersion != version) _albumIndex = 0;
+        _profileVersion = version;
+        _topArtists = artists;
+        _albums = albums;
+        _state = saved;
+        // A listener can still reach their music if the online Home is unavailable.
+        if (_state is null && library.Recent is { Length: > 0 } recent)
+        {
+            _state = new Saved(new Mix(taste.Artists.Take(3).ToArray(), recent, true), recent, true, [], [], [], [],
+                DateTimeOffset.MinValue, SnapshotVersion);
+        }
         if (_state is not null)
         {
             Show(_state);
@@ -66,7 +117,7 @@ public sealed partial class HomePage : Page
         var fresh = _state is { } s && DateTimeOffset.Now - s.LoadedAt < TimeSpan.FromMinutes(30);
         if (!fresh)
         {
-            _ = RefreshAsync();
+            await RefreshAsync(taste);
         }
     }
 
@@ -76,7 +127,7 @@ public sealed partial class HomePage : Page
         _ = RefreshAsync();
     }
 
-    private async Task RefreshAsync()
+    private async Task RefreshAsync(Taste? ranking = null)
     {
         if (_loading || Profiles.IsSwitching)
         {
@@ -84,10 +135,11 @@ public sealed partial class HomePage : Page
         }
 
         var version = Profiles.HomeVersion;
+        var navigation = _navigation;
         var snapshotPath = Path.Combine(Profiles.ActiveFolder, "home-snapshot.json");
         var music = EngineHost.Music;
         var accountScope = music.Accounts.CacheScope;
-        bool StillCurrent() => version == Profiles.HomeVersion && !Profiles.IsSwitching
+        bool StillCurrent() => navigation == _navigation && version == Profiles.HomeVersion && !Profiles.IsSwitching
             && accountScope == music.Accounts.CacheScope;
 
         _loading = true;
@@ -103,9 +155,23 @@ public sealed partial class HomePage : Page
 
         var library = App.Library;
         var recent = library.Recent;
-        var taste = Taste.From(library);
         try
         {
+            if (ranking is null)
+            {
+                var (updated, artists, albums) = await Task.Run(() =>
+                {
+                    var taste = Taste.From(library);
+                    var stats = library.SongStats.Values;
+                    return (taste, TopArtists(stats, taste), AlbumHighlights.MostPlayed(stats));
+                });
+                if (!StillCurrent()) return;
+                ranking = updated;
+                _topArtists = artists;
+                _albums = albums;
+            }
+            _profileVersion = version;
+            var taste = ranking;
             var explore = Try(music.ExploreAsync());
             var home = Try(music.HomeAsync());
             var charts = Try(music.ChartPlaylistsAsync());
@@ -135,7 +201,7 @@ public sealed partial class HomePage : Page
             // The mix and the artist photos come after the page is up.
             var mix = await BuildMixAsync(taste, recent);
             if (!StillCurrent()) return;
-            var photos = await ArtistPhotosAsync(state.ArtistPhotos);
+            var photos = await ArtistPhotosAsync(state.ArtistPhotos, _topArtists);
             if (!StillCurrent()) return;
             _state = _state with
             {
@@ -143,7 +209,7 @@ public sealed partial class HomePage : Page
                 ArtistPhotos = photos,
             };
             Show(_state);
-            WriteSnapshot(snapshotPath, _state);
+            await WriteSnapshotAsync(snapshotPath, _state, StillCurrent);
         }
         catch (Exception error)
         {
@@ -206,7 +272,7 @@ public sealed partial class HomePage : Page
         }
     }
 
-    /// <summary>Your Mix: a radio from each top artist's favourite song, woven together; the seeds
+    /// <summary>Daily mix: a radio from each top artist's favourite song, woven together; the seeds
     /// and the last few songs played are left out, so the mix is something to go on to.</summary>
     private static async Task<Mix?> BuildMixAsync(Taste taste, Song[] recent)
     {
@@ -245,22 +311,23 @@ public sealed partial class HomePage : Page
     }
 
     /// <summary>The listener's most-played artists that can be opened, strongest first.</summary>
-    private static ArtistRef[] TopArtists(int limit = 10)
+    private static ArtistRef[] TopArtists(IEnumerable<SongStats> history, Taste ranking, int limit = 10)
     {
-        var library = App.Library;
         var refs = new Dictionary<string, ArtistRef>();
-        foreach (var stats in library.SongStats.Values)
+        foreach (var stats in history)
         {
             if (stats.Song.Artists.FirstOrDefault() is { Id: not null } artist) refs[artist.Name] = artist;
         }
 
-        return [.. Taste.From(library, maxSeeds: 0).Artists.Where(refs.ContainsKey).Select(n => refs[n]).Take(limit)];
+        return [.. ranking.Artists.Where(refs.ContainsKey).Select(n => refs[n]).Take(limit)];
     }
 
-    private static async Task<Dictionary<string, Artwork>> ArtistPhotosAsync(Dictionary<string, Artwork> known)
+    private static async Task<Dictionary<string, Artwork>> ArtistPhotosAsync(Dictionary<string, Artwork> known, ArtistRef[] top)
     {
-        var photos = new Dictionary<string, Artwork>(known);
-        var missing = TopArtists().Select(a => a.Id!).Where(id => !photos.ContainsKey(id)).ToArray();
+        var photos = new Dictionary<string, Artwork>();
+        foreach (var artist in top)
+            if (known.TryGetValue(artist.Id!, out var photo)) photos[artist.Id!] = photo;
+        var missing = top.Select(a => a.Id!).Where(id => !photos.ContainsKey(id)).Distinct().ToArray();
         var found = await Task.WhenAll(missing.Select(async id =>
         {
             try
@@ -285,21 +352,23 @@ public sealed partial class HomePage : Page
     private void Show(Saved state)
     {
         Error.Visibility = Visibility.Collapsed;
-        ShowMix(state.Mix);
+        ShowMix(state.Mix ?? (state.Picks.Length > 0 && (state.PicksPersonal || App.Settings.ShowsGlobalContent)
+            ? new Mix([], state.Picks, state.PicksPersonal) : null));
         var showGlobal = App.Settings.ShowsGlobalContent;
-        PicksStrapline.Text = state.PicksPersonal ? "Start with these" : "Trending now";
         var showPicks = state.Picks.Length > 0 && (state.PicksPersonal || showGlobal);
         PicksPanel.Visibility = showPicks ? Visibility.Visible : Visibility.Collapsed;
         Picks.ItemsSource = showPicks ? state.Picks.Take(_pickCount).ToArray() : [];
 
         var shelves = new List<ShelfView>();
+        if (_albums.Length > 0)
+            shelves.Add(ShelfView.Of("Most played albums", _albums.Select(a => (MusicItem)new MusicItem.AlbumRecord(a))));
         var recent = App.Library.Recent;
         if (recent.Length > 0)
         {
             shelves.Add(ShelfView.Of("Recently played", recent.Take(12).Select(s => (MusicItem)new MusicItem.SongRecord(s))));
         }
 
-        var yours = TopArtists();
+        var yours = _topArtists;
         if (yours.Length >= 3)
         {
             shelves.Add(new ShelfView("Your top artists", "Based on your listening", [.. yours.Select(a => CardItem.From(
@@ -322,87 +391,119 @@ public sealed partial class HomePage : Page
         Shelves.Shelves = shelves;
     }
 
+    private bool HasMix => _mix is { Songs.Length: > 0 };
+    private int FeatureCount => _albums.Length + (HasMix ? 1 : 0);
+    private AlbumSummary? FeaturedAlbum => _albums.ElementAtOrDefault(_albumIndex - (HasMix ? 1 : 0));
+
     private void ShowMix(Mix? mix)
     {
         _mix = mix;
-        MixCard.Visibility = mix is null ? Visibility.Collapsed : Visibility.Visible;
-        if (mix is null)
+        MixCard.Visibility = FeatureCount == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (FeatureCount > 0) MixSkeleton.Content = null;
+        ShowArtwork();
+    }
+
+    private void PreviousAlbum(object sender, RoutedEventArgs args) => TurnAlbum(-1);
+    private void NextAlbum(object sender, RoutedEventArgs args) => TurnAlbum(1);
+
+    private void TurnAlbum(int direction)
+    {
+        if (FeatureCount < 2) return;
+        _albumIndex = (_albumIndex + direction + FeatureCount) % FeatureCount;
+        ShowArtwork();
+        GlassMotion.Scale(Sleeves, 0.94f, 1, 320);
+    }
+
+    private void ShowArtwork()
+    {
+        if (_albumIndex >= FeatureCount) _albumIndex = 0;
+        var active = FeaturedAlbum;
+        AlbumSwitcher.Visibility = FeatureCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+        MixShuffle.Visibility = active is null ? Visibility.Visible : Visibility.Collapsed;
+        MixTitle.Text = active?.Title ?? (_mix?.IsPersonal == true ? "Daily mix" : "Discover");
+        MixArtists.Text = active?.ArtistLine ?? (_mix is { Artists.Length: > 0 } mix
+            ? string.Join("  ·  ", mix.Artists) : $"{_mix?.Songs.Length ?? 0} songs");
+        var primary = active?.Artwork ?? _mix?.Songs.FirstOrDefault(song => song.Artwork is not null)?.Artwork;
+        Art.SetSource(FocusArt, primary);
+        Backdrop.Paint(MixBackdrop, primary);
+        var hint = active is null ? "View mix songs" : $"{active.Title} · {active.ArtistLine}";
+        ToolTipService.SetToolTip(ArtworkButton, hint);
+        ToolTipService.SetToolTip(MixTitle, hint);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ArtworkButton, hint);
+        LayoutTop();
+    }
+
+    private void UpdateThemeButton()
+    {
+        var dark = ActualTheme == ElementTheme.Dark;
+        ThemeLabel.Text = dark ? "Light mode" : "Dark mode";
+        ThemeIcon.Glyph = dark ? "\uE706" : "\uE708";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ThemeButton, ThemeLabel.Text);
+    }
+
+    private void OnThemeClick(object sender, RoutedEventArgs args) =>
+        ShellChrome.SetTheme(ActualTheme == ElementTheme.Dark ? Theme.Light : Theme.Dark);
+
+    private async void OnFeaturedClick(object sender, RoutedEventArgs args)
+    {
+        if (FeaturedAlbum is not { } album)
         {
+            OnMixPlayClick(sender, args);
             return;
         }
-
-        MixSkeleton.Content = null;
-        MixTitle.Text = mix.IsPersonal ? "Your Mix" : "Start Here";
-        MixArtists.Text = mix.Artists.Length switch
+        var version = _navigation;
+        FeaturedPlay.IsEnabled = false;
+        try
         {
-            0 => $"{mix.Songs.Length} songs",
-            1 => $"With {mix.Artists[0]}",
-            2 => $"With {mix.Artists[0]} and {mix.Artists[1]}",
-            _ => $"With {mix.Artists[0]}, {mix.Artists[1]} and {mix.Artists[2]}",
-        };
-        var seen = new HashSet<string>();
-        var covers = mix.Songs.Select(s => s.Artwork).OfType<Artwork>().Where(a => seen.Add(a.Resized(120).ToString())).Take(3).ToArray();
-        MixCovers.ItemsSource = covers;
-        _ = TintMixAsync(covers);
-    }
-
-    /// <summary>The card in its covers' colours, darkened so white text holds.</summary>
-    private async Task TintMixAsync(Artwork[] covers)
-    {
-        var stops = new[] { MixStop0, MixStop1, MixStop2 };
-        for (var i = 0; i < Math.Min(3, covers.Length); i++)
-        {
-            if (await ArtAccent.FromAsync(covers[i]) is { } c)
-            {
-                stops[i].Color = Windows.UI.Color.FromArgb(255, (byte)(c.R * 0.72), (byte)(c.G * 0.72), (byte)(c.B * 0.72));
-            }
+            var page = await EngineHost.Music.AlbumAsync(album.Id);
+            if (version != _navigation || Profiles.IsSwitching || FeaturedAlbum?.Id != album.Id) return;
+            if (page.Songs.Length == 0) { App.Shell?.Note("This album has no playable songs."); return; }
+            await PlaybackService.Instance.PlayNowAsync(page.Songs[0], page.Songs);
         }
+        catch (Exception error)
+        {
+            if (version == _navigation) App.Shell?.Note(Errors.Describe(error));
+        }
+        finally { FeaturedPlay.IsEnabled = true; }
     }
+
+    private void OnArtClick(object sender, RoutedEventArgs args)
+    {
+        if (FeaturedAlbum is { } album) Navigator.Go(typeof(AlbumPage), album.Id);
+        else OpenMix();
+    }
+
+    private void OnArtEnter(object sender, PointerRoutedEventArgs args) => GlassMotion.Scale(Sleeves, 0, 1.055f, 260);
+    private void OnArtExit(object sender, PointerRoutedEventArgs args) => GlassMotion.Scale(Sleeves, 0, 1, 200);
 
     private void OnTopSizeChanged(object sender, SizeChangedEventArgs e)
     {
         _topWidth = e.NewSize.Width;
         LayoutTop();
+        if (e.PreviousSize.Height == 0 && e.NewSize.Height > 0) GlassMotion.Scale(Sleeves, 0.88f, 1, 550);
     }
 
-    /// <summary>
-    /// Your Mix beside Quick picks whenever both fit (the card needs about 340 for its three
-    /// covers, a column of picks 280), above them only when the window is narrower than that.
-    /// The picks' columns stretch to the room they have, so neither layout leaves an empty strip
-    /// down the right-hand side.
-    /// </summary>
     private void LayoutTop()
     {
         var width = _topWidth;
-        if (width <= 0)
-        {
-            return;
-        }
-
-        const double gap = 28;
-        var wide = width >= 340 + gap + 280;
-        var mix = wide ? Math.Clamp(width * 0.4, 340, 380) : width;
-        MixColumn.Width = wide ? new GridLength(mix) : new GridLength(1, GridUnitType.Star);
-        Grid.SetColumn(PicksPanel, wide ? 1 : 0);
-        Grid.SetRow(PicksPanel, wide ? 0 : 1);
-        MixCard.MaxWidth = double.PositiveInfinity;
-        MixCard.HorizontalAlignment = HorizontalAlignment.Stretch;
-
-        // As many columns of at least 280 as fit, at most three, sharing the room evenly; four
-        // rows beside the card, as tall as it is.
-        var room = wide ? width - mix - gap : width;
-        var columns = Math.Clamp((int)(room / 280), 1, 3);
+        if (width <= 0) return;
+        var compact = width < 486;
+        var size = width < 700 ? 146 : 196;
+        ArtColumn.Width = new GridLength(compact ? 0 : size);
+        ArtworkButton.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        Sleeves.Height = size;
+        HeroLayout.ColumnSpacing = compact ? 0 : width < 700 ? 16 : 26;
+        HeroLayout.Padding = new Thickness(width < 700 ? 16 : 24);
+        MixTitle.FontSize = width < 700 ? (MixTitle.Text.Length > 20 ? 23 : 30) : (MixTitle.Text.Length > 22 ? 32 : 42);
+        MixCard.Height = width < 700 ? 198 : 246;
+        var columns = Math.Clamp((int)(width / 278), 1, 4);
         if (Picks.ItemsPanelRoot is ItemsWrapGrid grid)
-        {
-            // Each item keeps a 4px gap on its right.
-            grid.ItemWidth = Math.Max(200, Math.Floor(room / columns) - 4);
-        }
-
-        var count = columns * 4;
+            grid.ItemWidth = Math.Max(160, Math.Floor(width / columns) - 1);
+        var count = columns * (columns == 1 ? 4 : 3);
         if (count != _pickCount)
         {
             _pickCount = count;
-            if (_state is { } state) Picks.ItemsSource = state.Picks.Take(_pickCount).ToArray();
+            if (_state is { } state) Picks.ItemsSource = state.Picks.Take(count).ToArray();
         }
     }
 
@@ -419,18 +520,14 @@ public sealed partial class HomePage : Page
 
     private void OnMixPlayClick(object sender, RoutedEventArgs e)
     {
-        if (_state?.Mix is { Songs.Length: > 0 } mix) _ = PlaybackService.Instance.PlayNowAsync(mix.Songs[0], mix.Songs);
+        if (_mix is { Songs.Length: > 0 } mix) _ = PlaybackService.Instance.PlayNowAsync(mix.Songs[0], mix.Songs);
     }
 
     private void OnMixShuffleClick(object sender, RoutedEventArgs e)
     {
-        if (_state?.Mix is { } mix) _ = PlaybackService.Instance.ShuffleAsync(mix.Songs);
+        if (_mix is { } mix) _ = PlaybackService.Instance.ShuffleAsync(mix.Songs);
     }
 
-    // The card opens the mix's songs; its Play and Shuffle buttons handle their own taps.
-    private void OnMixCardTapped(object sender, TappedRoutedEventArgs e) => OpenMix();
-
-    private void OnMixSongsClick(object sender, RoutedEventArgs e) => OpenMix();
 
     private void OpenMix()
     {
@@ -447,9 +544,9 @@ public sealed partial class HomePage : Page
     {
         try
         {
-            var saved = File.Exists(path)
-                ? JsonSerializer.Deserialize<Saved>(File.ReadAllText(path), SnapshotJson)
-                : null;
+            if (!File.Exists(path)) return null;
+            using var stream = File.OpenRead(path);
+            var saved = JsonSerializer.Deserialize<Saved>(stream, SnapshotJson);
             // Older snapshots could have been written by a refresh from a different profile.
             return saved is { Version: SnapshotVersion, Picks: not null, Charts: not null, Trending: not null,
                 YouTube: not null, ArtistPhotos: not null }
@@ -462,15 +559,27 @@ public sealed partial class HomePage : Page
         }
     }
 
-    private static void WriteSnapshot(string path, Saved state)
+    private static async Task WriteSnapshotAsync(string path, Saved state, Func<bool> stillCurrent)
     {
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(path, JsonSerializer.Serialize(state, SnapshotJson));
+            await Task.Run(() =>
+            {
+                using var stream = File.Create(temporary);
+                JsonSerializer.Serialize(stream, state, SnapshotJson);
+            });
+            if (stillCurrent()) File.Move(temporary, path, overwrite: true);
         }
         catch (Exception)
         {
             // Next launch loads from the network instead.
+        }
+        finally
+        {
+            try { File.Delete(temporary); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 }

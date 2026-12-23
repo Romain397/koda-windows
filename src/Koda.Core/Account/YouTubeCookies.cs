@@ -12,11 +12,17 @@ namespace Koda.Core;
 /// </summary>
 public sealed class YouTubeCookies : IEquatable<YouTubeCookies>
 {
-    public sealed record Cookie(string Name, string Value);
+    public sealed record Cookie(string Name, string Value)
+    {
+        public override string ToString() => $"Cookie({Name})";
+    }
 
     /// <summary>A cookie as the sign-in web view reports it: its domain and expiry decide
     /// whether it is part of the session.</summary>
-    public readonly record struct WebCookie(string Name, string Value, string Domain, DateTimeOffset? Expires);
+    public readonly record struct WebCookie(string Name, string Value, string Domain, DateTimeOffset? Expires)
+    {
+        public override string ToString() => $"WebCookie({Name})";
+    }
 
     /// <summary>The exact cookie names Google sets on a YouTube sign-in. Exact names, not
     /// substrings: "SID" would also match SAPISID and __Secure-3PSID, which a jar with no
@@ -42,6 +48,8 @@ public sealed class YouTubeCookies : IEquatable<YouTubeCookies>
         foreach (var cookie in cookies ?? [])
         {
             if (string.IsNullOrEmpty(cookie.Name) || string.IsNullOrEmpty(cookie.Value)) continue;
+            if (cookie.Name.Any(c => char.IsControl(c) || c is ' ' or ';' or '=' or ',')
+                || cookie.Value.Any(c => char.IsControl(c) || c == ';')) continue;
             if (seen.Add(cookie.Name)) _cookies.Add(cookie);
         }
     }
@@ -183,6 +191,8 @@ public sealed class YouTubeCookies : IEquatable<YouTubeCookies>
 /// <summary>One cookie from a <c>Set-Cookie</c> header.</summary>
 public sealed record SetCookie(string Name, string Value, bool IsDeletion)
 {
+    public override string ToString() => $"SetCookie({Name})";
+
     /// <summary>
     /// Every cookie in <c>Set-Cookie</c> header values. HTTP stacks join several headers into
     /// one with commas, and <c>Expires</c> dates hold a comma of their own ("Wed, 21 Oct"),

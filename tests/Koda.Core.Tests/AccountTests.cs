@@ -437,10 +437,33 @@ public class AccountTests
 
     [Theory]
     [InlineData("http://s.youtube.com/api/stats/playback")]
+    [InlineData("https://s.youtube.com:8443/api/stats/playback")]
+    [InlineData("https://user@www.youtube.com/api/stats/playback")]
+    [InlineData("https://www.youtube.com.example.org/api/stats/playback")]
     [InlineData("https://evil.example.com/api/stats/playback")]
     [InlineData("not a url")]
     public void APingGoesToYouTubeOverHttpsOnly(string baseUrl) =>
         Assert.Null(HistoryPing.TrackingUrl(baseUrl, "cpn"));
+
+    [Fact]
+    public void SignedSessionNeitherForwardsManualCookiesNorMaintainsASecondCookieJar()
+    {
+        using var handler = YouTubeMusic.NewSessionHandler();
+        Assert.False(handler.AllowAutoRedirect);
+        Assert.False(handler.UseCookies);
+    }
+
+    [Fact]
+    public void CookieDiagnosticsOmitValuesAndInvalidHeaderFieldsAreIgnored()
+    {
+        var good = new YouTubeCookies.Cookie("SID", "sample-value");
+        var jar = new YouTubeCookies([good, new("BAD", "a\r\nb"), new("bad name", "x"), new("ALT", "x;y")]);
+        Assert.Equal("SID=sample-value", jar.Header);
+        Assert.DoesNotContain("sample-value", jar.ToString());
+        Assert.DoesNotContain("sample-value", good.ToString());
+        Assert.DoesNotContain("sample-value", new YouTubeCookies.WebCookie("SID", good.Value, ".youtube.com", null).ToString());
+        Assert.DoesNotContain("sample-value", new SetCookie("SID", good.Value, false).ToString());
+    }
 
     [Fact]
     public void ThePlayerPayloadCarriesTheSignatureTimestamp()

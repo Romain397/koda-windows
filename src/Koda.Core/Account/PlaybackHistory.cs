@@ -15,10 +15,8 @@ public static class HistoryPing
 {
     /// <summary>Where a history ping may carry the account's cookies: the hosts <c>/player</c>
     /// returns tracking URLs on [verified September 2026, signed in].</summary>
-    public static readonly HashSet<string> TrackingHosts = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "s.youtube.com", "www.youtube.com",
-    };
+    internal static bool IsTrackingUrl(Uri url) => url.IsAbsoluteUri && url.Scheme == "https"
+        && url.IsDefaultPort && url.UserInfo.Length == 0 && url.Host is "s.youtube.com" or "www.youtube.com";
 
     /// <summary>The client playback nonce the web player makes per play: 16 URL-safe characters.</summary>
     public static string Cpn()
@@ -50,8 +48,7 @@ public static class HistoryPing
 
     private static Uri? Tracking(string baseUrl, IReadOnlyDictionary<string, string> set)
     {
-        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var parsed) || parsed.Scheme != "https"
-            || !TrackingHosts.Contains(parsed.Host)) return null;
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var parsed) || !IsTrackingUrl(parsed)) return null;
         var query = new List<string>();
         foreach (var pair in parsed.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
         {

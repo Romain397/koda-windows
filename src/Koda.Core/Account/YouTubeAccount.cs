@@ -69,7 +69,8 @@ public sealed class YouTubeAccount : IDisposable
 
     /// <summary>Raised when what the Settings page shows changes: signed in, expired, syncing.</summary>
     public event Action? Changed;
-    public event Action<string>? PlaylistEdited;
+    // The originating view can keep an already-applied order without reloading every page.
+    public event Action<string, Guid>? PlaylistEdited;
 
     /// <summary>Who is signed in, once the account menu has answered (or a previous run saved it).</summary>
     public AccountInfo? Info => _info;
@@ -94,18 +95,72 @@ public sealed class YouTubeAccount : IDisposable
     public async Task<int> AddPlaylistSongsAsync(string session, string id, IReadOnlyList<Song> songs)
     {
         var added = 0;
+        Exception? sortError = null;
         await EditPlaylistAsync(session, id, async token =>
         {
             added = await _music.AddPlaylistSongsAsync(id, songs, token);
+            if (added == 0 || !_library.AutoSortEnabled(id)) return;
+            try
+            {
+                // New occurrence IDs only exist after YouTube has accepted the add.
+                var page = await _music.PlaylistAsync(id, token, fresh: true);
+                if (!page.CanEdit) throw MusicException.BadResponse(200);
+                var tracks = page.Tracks.ToList();
+                var seen = new HashSet<string>();
+                var next = page.Continuation;
+                while (next is { } cursor)
+                {
+                    if (!seen.Add(cursor)) throw MusicException.BadResponse(200);
+                    var more = await _music.PlaylistMoreAsync(cursor, token);
+                    tracks.AddRange(more.Tracks);
+                    next = more.Continuation;
+                }
+                var moves = await Task.Run(() => PlaylistOrder.Plan(tracks.Select(t => t.SetVideoId).ToArray(),
+                    PlaylistOrder.SortedIndices(tracks.Select(t => t.Song).ToArray(), PlaylistSort.Artist)), token);
+                if (_library.AutoSortEnabled(id)) await ApplyMovesAsync(session, id, moves, token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (PlaylistSession == session) _library.SetAutoSort(id, false);
+                sortError = ex;
+            }
         }, changed: () => added > 0);
+        if (sortError is not null) throw new PlaylistSortException(sortError);
         return added;
     }
+
+    public sealed class PlaylistSortException(Exception inner) : Exception("Songs added, but sorting failed.", inner);
 
     public Task RemovePlaylistTrackAsync(string session, string id, string videoId, string setVideoId) =>
         EditPlaylistAsync(session, id, token => _music.RemovePlaylistTrackAsync(id, videoId, setVideoId, token));
 
     public Task MovePlaylistTrackAsync(string session, string id, string setVideoId, string beforeSetVideoId) =>
-        EditPlaylistAsync(session, id, token => _music.MovePlaylistTrackAsync(id, setVideoId, beforeSetVideoId, token));
+        EditPlaylistAsync(session, id, async token =>
+        {
+            await _music.MovePlaylistTrackAsync(id, setVideoId, beforeSetVideoId, token);
+            _library.SetAutoSort(id, false);
+        });
+
+    public Task ReorderPlaylistAsync(string session, string id, string?[] occurrences, int[] order,
+        Guid origin = default, bool autoSort = false)
+    {
+        var moves = PlaylistOrder.Plan(occurrences, order);
+        return EditPlaylistAsync(session, id, async token =>
+        {
+            await ApplyMovesAsync(session, id, moves, token);
+            _library.SetAutoSort(id, autoSort);
+        }, changed: () => moves.Count > 0, origin: origin);
+    }
+
+    private async Task ApplyMovesAsync(string session, string id, List<PlaylistOrder.Move> moves, CancellationToken token)
+    {
+        foreach (var batch in moves.Chunk(50))
+        {
+            CheckPlaylistSession(session);
+            await _music.MovePlaylistTracksAsync(id, batch, token);
+        }
+        CheckPlaylistSession(session);
+    }
 
     public Task RenamePlaylistAsync(string session, string id, string title) => EditPlaylistAsync(session, id, async token =>
     {
@@ -113,7 +168,8 @@ public sealed class YouTubeAccount : IDisposable
         _library.UpdateSavedPlaylistTitle(Parsing.Pages.PlaylistId(id), title);
     });
 
-    private async Task EditPlaylistAsync(string session, string id, Func<CancellationToken, Task> edit, Func<bool>? changed = null)
+    private async Task EditPlaylistAsync(string session, string id, Func<CancellationToken, Task> edit,
+        Func<bool>? changed = null, Guid origin = default)
     {
         await _work.WaitAsync(_stopping.Token);
         try
@@ -125,7 +181,7 @@ public sealed class YouTubeAccount : IDisposable
         {
             _work.Release();
         }
-        if (changed?.Invoke() != false) PlaylistEdited?.Invoke(Parsing.Pages.PlaylistId(id));
+        if (changed?.Invoke() != false) PlaylistEdited?.Invoke(Parsing.Pages.PlaylistId(id), origin);
     }
 
     private void CheckPlaylistSession(string session)

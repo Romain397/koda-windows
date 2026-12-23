@@ -23,7 +23,7 @@ public sealed class MiniPlayerWindow : Window
         Title = "Koda";
         SystemBackdrop = new MicaBackdrop();
 
-        _page = new MiniPlayerPage();
+        _page = new MiniPlayerPage { RequestedTheme = Helpers.ShellChrome.SelectedTheme };
         Content = _page;
 
         var appWindow = AppWindow;

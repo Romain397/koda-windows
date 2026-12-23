@@ -79,12 +79,15 @@ public sealed partial class YouTubeMusic
         } }, cancellation);
 
     internal Task MovePlaylistTrackAsync(string id, string setVideoId, string beforeSetVideoId, CancellationToken cancellation) =>
-        EditPlaylistAsync(id, new JsonArray { new JsonObject
+        MovePlaylistTracksAsync(id, [new(setVideoId, beforeSetVideoId)], cancellation);
+
+    internal Task MovePlaylistTracksAsync(string id, PlaylistOrder.Move[] moves, CancellationToken cancellation) =>
+        EditPlaylistAsync(id, new JsonArray([.. moves.Select(move => new JsonObject
         {
             ["action"] = "ACTION_MOVE_VIDEO_BEFORE",
-            ["setVideoId"] = setVideoId,
-            ["movedSetVideoIdSuccessor"] = beforeSetVideoId,
-        } }, cancellation);
+            ["setVideoId"] = move.Id,
+            ["movedSetVideoIdSuccessor"] = move.Before,
+        })]), cancellation);
 
     internal Task RenamePlaylistAsync(string id, string title, CancellationToken cancellation) =>
         EditPlaylistAsync(id, new JsonArray { new JsonObject
@@ -98,6 +101,7 @@ public sealed partial class YouTubeMusic
         id = Pages.PlaylistId(id);
         if (!Pages.IsEditablePlaylistId(id)) throw new InvalidOperationException("This playlist can't be edited.");
 
+        var cacheKey = _accounts.CacheScope + "|playlist|" + id;
         try
         {
             var root = await _api.MusicAsync("browse/edit_playlist", new JsonObject
@@ -111,7 +115,7 @@ public sealed partial class YouTubeMusic
         finally
         {
             // If the reply was lost, re-opening the playlist must still fetch its current contents.
-            ClearPageCache();
+            _pages.Remove(cacheKey);
         }
     }
 }

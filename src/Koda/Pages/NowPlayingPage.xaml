@@ -4,8 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:helpers="using:Koda.Helpers"
-    xmlns:controls="using:Koda.Controls"
-    RequestedTheme="Dark">
+    xmlns:controls="using:Koda.Controls">
     <Page.Resources>
         <!-- The cover breathes back when paused, like a record lifted off (Mac sibling). -->
         <Storyboard x:Name="CoverIn">
@@ -26,10 +25,8 @@
         </Storyboard>
         <!-- The background drifts slowly while music plays; it holds still when paused. -->
         <Storyboard x:Name="Drift" RepeatBehavior="Forever" AutoReverse="True">
-            <DoubleAnimation Storyboard.TargetName="BlobA" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.TranslateX)" From="-80" To="120" Duration="0:0:14" />
-            <DoubleAnimation Storyboard.TargetName="BlobA" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.TranslateY)" From="-40" To="90" Duration="0:0:11" />
-            <DoubleAnimation Storyboard.TargetName="BlobB" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.TranslateX)" From="100" To="-140" Duration="0:0:17" />
-            <DoubleAnimation Storyboard.TargetName="BlobB" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.TranslateY)" From="60" To="-80" Duration="0:0:13" />
+            <DoubleAnimation Storyboard.TargetName="BackdropArt" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.TranslateX)" From="-16" To="16" Duration="0:0:22" />
+            <DoubleAnimation Storyboard.TargetName="BackdropArt" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.TranslateY)" From="-10" To="10" Duration="0:0:18" />
         </Storyboard>
 
         <Style x:Key="PlayerGlyphButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
@@ -47,31 +44,12 @@
     </Page.Resources>
 
     <Grid x:Name="Root" SizeChanged="OnRootSizeChanged">
-        <!-- The cover itself, blurred and darkened, is the background, so it always matches the
-             song; the palette's two blooms drift over it as a soft tint, only once it is read. -->
-        <Grid x:Name="Mesh" Background="#FF141416">
-            <!-- Oversized by margins (set with the page size), never a RenderTransform: an
-                 element with one may not have the fade-in Art gives every image. -->
-            <Image x:Name="BackdropArt" helpers:Art.Soft="True" Stretch="UniformToFill" />
-            <Rectangle Fill="#8C000000" />
-            <Rectangle x:Name="BlobA" RenderTransformOrigin="0.5,0.5" Opacity="0">
+        <Grid Background="{ThemeResource CanvasBase}" IsHitTestVisible="False">
+            <Rectangle x:Name="BackdropArt" Margin="-20">
                 <Rectangle.RenderTransform><CompositeTransform /></Rectangle.RenderTransform>
-                <Rectangle.Fill>
-                    <RadialGradientBrush Center="0.28,0.25" RadiusX="0.55" RadiusY="0.55" GradientOrigin="0.28,0.25">
-                        <GradientStop x:Name="BlobAColor" Color="#00000000" Offset="0" />
-                        <GradientStop x:Name="BlobAFade" Color="#00000000" Offset="1" />
-                    </RadialGradientBrush>
-                </Rectangle.Fill>
+                <Rectangle.Fill><ImageBrush x:Name="PlayingArt" Stretch="UniformToFill" /></Rectangle.Fill>
             </Rectangle>
-            <Rectangle x:Name="BlobB" RenderTransformOrigin="0.5,0.5" Opacity="0">
-                <Rectangle.RenderTransform><CompositeTransform /></Rectangle.RenderTransform>
-                <Rectangle.Fill>
-                    <RadialGradientBrush Center="0.75,0.78" RadiusX="0.6" RadiusY="0.6" GradientOrigin="0.75,0.78">
-                        <GradientStop x:Name="BlobBColor" Color="#00000000" Offset="0" />
-                        <GradientStop x:Name="BlobBFade" Color="#00000000" Offset="1" />
-                    </RadialGradientBrush>
-                </Rectangle.Fill>
-            </Rectangle>
+            <Rectangle Fill="{ThemeResource PlaybackVeil}" IsHitTestVisible="False" />
         </Grid>
 
         <Grid x:Name="Layout" Padding="40,12,40,20" ColumnSpacing="64">
@@ -96,21 +74,21 @@
                 </Button>
                 <Button x:Name="PlaylistOriginButton" Grid.Column="1" MaxWidth="360" Height="38" Padding="10,0"
                         HorizontalAlignment="Center" VerticalAlignment="Center" HorizontalContentAlignment="Stretch"
-                        CornerRadius="8" Background="#28FFFFFF" BorderThickness="0" Visibility="Collapsed"
+                        CornerRadius="19" Background="{ThemeResource ArtControl}" BorderThickness="1" BorderBrush="{ThemeResource GlassEdge}" Visibility="Collapsed"
                         Click="OnPlaylistOriginClick">
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border Width="26" Height="26" VerticalAlignment="Center" CornerRadius="4" Background="#28FFFFFF">
+                        <Border Width="26" Height="26" VerticalAlignment="Center" CornerRadius="4" Background="{ThemeResource ArtControl}">
                             <Grid>
-                                <FontIcon Glyph="&#xE8FD;" FontSize="13" Foreground="#B3FFFFFF" />
+                                <FontIcon Glyph="&#xE8FD;" FontSize="13" Foreground="{ThemeResource ArtSecondary}" />
                                 <Image x:Name="PlaylistOriginArt" Stretch="UniformToFill" />
                             </Grid>
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Text="Playing from" FontSize="10" Foreground="#B3FFFFFF" />
+                            <TextBlock Text="Playing from" FontSize="10" Foreground="{ThemeResource ArtSecondary}" />
                             <TextBlock x:Name="PlaylistOriginName" FontSize="13" FontWeight="SemiBold"
                                        TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                         </StackPanel>
@@ -153,9 +131,9 @@
                 <Viewbox x:Name="CoverBox" Stretch="Uniform" StretchDirection="Both" Margin="0,8,0,20" VerticalAlignment="Center">
                     <Grid x:Name="CoverHost" Width="460" Height="460" RenderTransformOrigin="0.5,0.5">
                         <Grid.RenderTransform><ScaleTransform x:Name="CoverScale" ScaleX="1" ScaleY="1" /></Grid.RenderTransform>
-                        <Border CornerRadius="18" Background="#33FFFFFF">
+                        <Border CornerRadius="16" Background="{ThemeResource ArtControl}" BorderBrush="{ThemeResource GlassEdge}" BorderThickness="1">
                             <Grid>
-                                <FontIcon Glyph="&#xE8D6;" FontSize="72" Foreground="#80FFFFFF" />
+                                <FontIcon Glyph="&#xE8D6;" FontSize="72" Foreground="{ThemeResource ArtSecondary}" />
                                 <Image x:Name="Cover" helpers:Art.Pixels="460" Stretch="UniformToFill" />
                             </Grid>
                         </Border>
@@ -169,25 +147,25 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Border x:Name="CompactCover" Width="64" Height="64" CornerRadius="8" Background="#33FFFFFF" Visibility="Collapsed">
+                        <Border x:Name="CompactCover" Width="64" Height="64" CornerRadius="8" Background="{ThemeResource ArtControl}" Visibility="Collapsed">
                             <Image x:Name="CompactCoverImage" helpers:Art.Pixels="64" Stretch="UniformToFill" />
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
-                            <TextBlock x:Name="TitleText" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                            <HyperlinkButton x:Name="ArtistLink" Padding="0" Foreground="#B3FFFFFF" FontSize="17" Click="OnArtistClick" />
+                            <TextBlock x:Name="TitleText" FontSize="26" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                            <HyperlinkButton x:Name="ArtistLink" Padding="0" Foreground="{ThemeResource ArtSecondary}" FontSize="17" Click="OnArtistClick" />
                         </StackPanel>
                         <Button x:Name="LikeButton" Grid.Column="2" Style="{StaticResource PlayerGlyphButton}" Width="44" Height="44" Click="OnLikeClick">
                             <FontIcon x:Name="LikeIcon" Glyph="&#xEB51;" FontSize="20" />
                         </Button>
                     </Grid>
 
-                    <Grid x:Name="FailureBanner" Padding="12,10" CornerRadius="14" Background="#26FFFFFF" ColumnSpacing="12" Visibility="Collapsed">
+                    <Grid x:Name="FailureBanner" Padding="12,10" CornerRadius="14" Background="{ThemeResource ArtControl}" ColumnSpacing="12" Visibility="Collapsed">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <FontIcon Glyph="&#xE7BA;" FontSize="16" Foreground="#FFFFD54F" />
+                        <FontIcon Glyph="&#xE7BA;" FontSize="16" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                         <TextBlock x:Name="FailureText" Grid.Column="1" Style="{ThemeResource CaptionTextBlockStyle}" TextWrapping="Wrap" VerticalAlignment="Center" />
                         <Button Grid.Column="2" Content="Retry" Click="OnRetryClick" />
                     </Grid>
@@ -196,8 +174,8 @@
                     <StackPanel Spacing="0">
                         <Slider x:Name="Scrubber" Minimum="0" Maximum="1" IsThumbToolTipEnabled="False" AutomationProperties.Name="Position" />
                         <Grid>
-                            <TextBlock x:Name="ElapsedText" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="#B3FFFFFF" />
-                            <TextBlock x:Name="RemainingText" HorizontalAlignment="Right" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="#B3FFFFFF" />
+                            <TextBlock x:Name="ElapsedText" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource ArtSecondary}" />
+                            <TextBlock x:Name="RemainingText" HorizontalAlignment="Right" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource ArtSecondary}" />
                         </Grid>
                     </StackPanel>
 
@@ -217,10 +195,10 @@
                         <Button Grid.Column="1" Style="{StaticResource PlayerGlyphButton}" Width="64" Height="64" CornerRadius="32" HorizontalAlignment="Center" Click="OnPrevClick" ToolTipService.ToolTip="Previous (Ctrl+Left)" AutomationProperties.Name="Previous">
                             <FontIcon Glyph="&#xF8AC;" FontSize="26" />
                         </Button>
-                        <Button x:Name="PlayButton" Grid.Column="2" Width="68" Height="68" CornerRadius="34" Padding="0" HorizontalAlignment="Center" Background="White" Foreground="Black" BorderThickness="0" Click="OnPlayClick" AutomationProperties.Name="Play">
+                        <Button x:Name="PlayButton" Grid.Column="2" Width="68" Height="68" CornerRadius="34" Padding="0" HorizontalAlignment="Center" Background="{ThemeResource PlaySurface}" Foreground="{ThemeResource PlayInk}" BorderThickness="0" Click="OnPlayClick" AutomationProperties.Name="Play">
                             <Grid>
-                                <FontIcon x:Name="PlayIcon" Glyph="&#xF5B0;" FontSize="26" Foreground="Black" />
-                                <ProgressRing x:Name="LoadingRing" Width="34" Height="34" Foreground="Black" IsActive="False" Visibility="Collapsed" />
+                                <FontIcon x:Name="PlayIcon" Glyph="&#xF5B0;" FontSize="26" />
+                                <ProgressRing x:Name="LoadingRing" Width="34" Height="34" Foreground="{ThemeResource PlayInk}" IsActive="False" Visibility="Collapsed" />
                             </Grid>
                         </Button>
                         <Button Grid.Column="3" Style="{StaticResource PlayerGlyphButton}" Width="64" Height="64" CornerRadius="32" HorizontalAlignment="Center" Click="OnNextClick" ToolTipService.ToolTip="Next (Ctrl+Right)" AutomationProperties.Name="Next">
@@ -250,15 +228,15 @@
                             Click="OnOutputClick"
                             ToolTipService.ToolTip="Audio output"
                             AutomationProperties.Name="Audio output">
-                            <FontIcon Glyph="&#xE7F5;" FontSize="14" Foreground="#B3FFFFFF" />
+                            <FontIcon Glyph="&#xE7F5;" FontSize="14" Foreground="{ThemeResource ArtSecondary}" />
                         </Button>
                         <Button x:Name="VolumeMuteButton" Grid.Column="1" Width="36" Height="36" Padding="0"
                                 Background="Transparent" BorderThickness="0" Click="OnMuteClick"
                                 ToolTipService.ToolTip="Mute" AutomationProperties.Name="Mute">
-                            <FontIcon x:Name="VolumeMuteIcon" Glyph="&#xE767;" FontSize="14" Foreground="#B3FFFFFF" />
+                            <FontIcon x:Name="VolumeMuteIcon" Glyph="&#xE767;" FontSize="14" Foreground="{ThemeResource ArtSecondary}" />
                         </Button>
                         <Slider x:Name="Volume" Grid.Column="2" Minimum="0" Maximum="100" ValueChanged="OnVolumeChanged" AutomationProperties.Name="Volume" />
-                        <FontIcon Grid.Column="3" Glyph="&#xE995;" FontSize="14" Foreground="#B3FFFFFF" VerticalAlignment="Center" />
+                        <FontIcon Grid.Column="3" Glyph="&#xE995;" FontSize="14" Foreground="{ThemeResource ArtSecondary}" VerticalAlignment="Center" />
                     </Grid>
                 </StackPanel>
 
@@ -310,13 +288,14 @@
                     Visibility="Collapsed"
                     Text="No lyrics for this song."
                     Style="{ThemeResource CaptionTextBlockStyle}"
-                    Foreground="#B3FFFFFF"
+                    Foreground="{ThemeResource ArtSecondary}"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center" />
             </Grid>
 
             <!-- The queue panel: modes, Up Next with Clear, the list. -->
-            <Grid x:Name="QueuePanel" Grid.Row="1" Grid.Column="1" MaxWidth="620" RowSpacing="12" Visibility="Collapsed">
+            <Grid x:Name="QueuePanel" Grid.Row="1" Grid.Column="1" MaxWidth="620" RowSpacing="14" Visibility="Collapsed"
+                  Padding="12" Background="Transparent">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -348,8 +327,8 @@
                     </ToggleButton>
                 </Grid>
                 <Grid Grid.Row="1">
-                    <TextBlock x:Name="UpNextTitle" Text="Up Next" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <HyperlinkButton x:Name="ClearLink" HorizontalAlignment="Right" Content="Clear" Foreground="#B3FFFFFF" Click="OnClearClick" />
+                    <TextBlock x:Name="UpNextTitle" Text="Up Next" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <HyperlinkButton x:Name="ClearLink" HorizontalAlignment="Right" Content="Clear" Foreground="{ThemeResource ArtSecondary}" Click="OnClearClick" />
                     <HyperlinkButton x:Name="UndoLink" HorizontalAlignment="Right" Content="Undo" Visibility="Collapsed" Click="OnUndoClick" />
                 </Grid>
                 <ListView
@@ -374,21 +353,21 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Border Width="44" Height="44" CornerRadius="6" Background="#26FFFFFF">
+                                <Border Width="44" Height="44" CornerRadius="11" Background="{ThemeResource ArtControl}">
                                     <Image helpers:Art.Pixels="44" helpers:Art.Source="{Binding Song.Artwork}" Stretch="UniformToFill" />
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
                                     <TextBlock Text="{Binding Song.Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                                    <TextBlock Text="{Binding Song.ArtistLine}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="#99FFFFFF" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                    <TextBlock Text="{Binding Song.ArtistLine}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource ArtSecondary}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                 </StackPanel>
-                                <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Song.Duration, Converter={StaticResource SecondsText}}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="#80FFFFFF" />
+                                <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Song.Duration, Converter={StaticResource SecondsText}}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource ArtSecondary}" />
                             </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>
                     <ListView.Footer>
                         <StackPanel Padding="12,8,12,16" Spacing="8">
                             <ContentPresenter x:Name="MoreSkeleton" />
-                            <TextBlock x:Name="EndNote" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="#99FFFFFF" TextWrapping="Wrap" Visibility="Collapsed" />
+                            <TextBlock x:Name="EndNote" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource ArtSecondary}" TextWrapping="Wrap" Visibility="Collapsed" />
                         </StackPanel>
                     </ListView.Footer>
                 </ListView>

@@ -9,6 +9,8 @@ namespace Koda.Helpers;
 /// <summary>A cover on a shelf: what it says under it, and whether it is drawn round (artists).</summary>
 public sealed record CardItem(MusicItem Item, string Title, string Subtitle, Artwork? Artwork, bool IsRound)
 {
+    public override string ToString() => string.IsNullOrWhiteSpace(Subtitle) ? Title : $"{Title}, {Subtitle}";
+
     public static CardItem From(MusicItem item) => item switch
     {
         MusicItem.SongRecord s => new(item, s.Value.Title, s.Value.ArtistLine, s.Value.Artwork, false),
@@ -51,8 +53,22 @@ public sealed record ShelfView(string Title, string? Strapline, CardItem[] Cards
 }
 
 /// <summary>A numbered track row (album and playlist tables).</summary>
-public sealed record TrackRow(int Number, Song Song, string? PlaylistSetVideoId = null)
+public sealed class TrackRow(int number, Song song, string? playlistSetVideoId = null) : System.ComponentModel.INotifyPropertyChanged
 {
+    public Song Song { get; } = song;
+    public string? PlaylistSetVideoId { get; } = playlistSetVideoId;
+    public int Number { get; private set; } = number;
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    private static readonly System.ComponentModel.PropertyChangedEventArgs NumberChanged = new(nameof(Number));
+
+    internal void Renumber(int position)
+    {
+        if (Number == position) return;
+        Number = position;
+        PropertyChanged?.Invoke(this, NumberChanged);
+    }
+
+    public override string ToString() => Song.ToString();
     public string Title => Song.Title;
     public string ArtistLine => Song.ArtistLine;
     public string AlbumTitle => Song.Album?.Title ?? "";

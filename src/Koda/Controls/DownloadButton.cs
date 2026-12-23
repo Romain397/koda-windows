@@ -28,6 +28,7 @@ public sealed class DownloadButton : Button
     public DownloadButton()
     {
         Padding = new Thickness(14, 7, 14, 7);
+        CornerRadius = new CornerRadius(18);
         Content = new StackPanel
         {
             Orientation = Orientation.Horizontal,

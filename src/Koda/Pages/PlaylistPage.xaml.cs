@@ -32,19 +32,25 @@ public sealed partial class PlaylistPage : Page
     private CancellationTokenSource? _loadCancellation;
     private HashSet<string> _seenContinuations = new(StringComparer.Ordinal);
     private bool _editing;
+    private bool _ordering;
+    private bool _needsRefresh;
+    private Guid _orderOrigin;
     private int _loadVersion;
     private int _playRequest;
     private ScrollViewer? _scroller;
 
     private PlaylistReference? Source => _playlist is { } page ? PlaylistReference.From(page.Playlist) : null;
 
-    private bool CanEdit => _active && !_loadingPage && !_editing && _playlist is { CanEdit: true }
+    private bool CanEdit => _active && !Profiles.IsSwitching && !_needsRefresh && !_loadingPage && !_editing && _playlist is { CanEdit: true }
         && _playlistSession is { } session && App.Account.PlaylistSession == session;
 
     public PlaylistPage()
     {
         InitializeComponent();
+        CollectionLayout.Attach(CollectionHeader, CollectionSleeve, HeroTitle, CollectionActions);
         Tracks.ItemsSource = _rows;
+        PlaylistDrag.Attach(Tracks, () => _rows, () => CanEdit, order => _ = SaveOrderAsync(order),
+            row => _ = PlayPlaylistAsync(row.Song));
         DownloadButton.Songs = _songs;
         SongMenu.Attach(Tracks, () => _songs, rowActions: TrackActions, playlist: () => Source,
             playNow: song => _ = PlayPlaylistAsync(song));
@@ -108,12 +114,13 @@ public sealed partial class PlaylistPage : Page
     private async Task LoadAsync(bool fresh = false)
     {
         var version = ++_loadVersion;
+        _orderOrigin = Guid.NewGuid();
         CancelLoad();
         _loadCancellation = new CancellationTokenSource();
         var cancellation = _loadCancellation.Token;
         var session = App.Account.PlaylistSession;
         var loadAll = _fallback?.LoadAll == true;
-        var previousCount = loadAll ? 0 : _rows.Count;
+        var previousCount = fresh ? _rows.Count : 0;
         var initial = _playlist is null;
         _loadingPage = true;
         _loadMoreTask = null;
@@ -146,11 +153,17 @@ public sealed partial class PlaylistPage : Page
 
             _playlist = page;
             _playlistSession = session;
-            _songs.Clear();
-            _songs.AddRange(tracks.Select(track => track.Song));
-            _rows = new ObservableCollection<TrackRow>(tracks.Select((track, index) =>
-                new TrackRow(index + 1, track.Song, track.SetVideoId)));
-            Tracks.ItemsSource = _rows;
+            _needsRefresh = false;
+            // A rename or a refresh may leave the current rows and scroll position intact.
+            if (tracks.Count != _rows.Count || tracks.Where((t, i) =>
+                    t.SetVideoId != _rows[i].PlaylistSetVideoId || t.Song != _rows[i].Song).Any())
+            {
+                _songs.Clear();
+                _songs.AddRange(tracks.Select(track => track.Song));
+                _rows = new ObservableCollection<TrackRow>(tracks.Select((track, index) =>
+                    new TrackRow(index + 1, track.Song, track.SetVideoId)));
+                Tracks.ItemsSource = _rows;
+            }
             _continuation = continuation;
             _seenContinuations = seen;
             ShowHeader(page);
@@ -161,7 +174,12 @@ public sealed partial class PlaylistPage : Page
         {
             if (version != _loadVersion) return;
             if (initial) Error.ShowError(error, () => _ = LoadAsync());
-            else App.Shell?.Note($"Couldn't refresh the playlist. {Errors.Describe(error)}");
+            else
+            {
+                _needsRefresh = true;
+                MoreError.Visibility = Visibility.Visible;
+                App.Shell?.Note($"Couldn't refresh the playlist. {Errors.Describe(error)}");
+            }
             return;
         }
         finally
@@ -204,7 +222,8 @@ public sealed partial class PlaylistPage : Page
     private void UpdateCover()
     {
         if (Source is not { } source) return;
-        HeroArt.Source = PlaylistCovers.ImageFor(source, 200);
+        HeroArt.Source = PlaylistCovers.ImageFor(source, 320);
+        Backdrop.Paint(HeaderArt, source.Artwork);
         var menu = new MenuFlyout();
         PlaylistCovers.AddMenuItems(menu, source);
         CoverButton.Flyout = menu;
@@ -242,7 +261,7 @@ public sealed partial class PlaylistPage : Page
 
     private async Task<bool> LoadMoreAsync()
     {
-        if (!_active || _loadingPage || _continuation is not { } token || _loadCancellation is not { } load)
+        if (!_active || _loadingPage || _needsRefresh || _continuation is not { } token || _loadCancellation is not { } load)
             return false;
 
         var task = _loadMoreTask ??= LoadNextPageAsync(token, _loadVersion, load.Token);
@@ -253,7 +272,7 @@ public sealed partial class PlaylistPage : Page
     private async Task<bool> LoadNextPageAsync(string token, int version, CancellationToken cancellation)
     {
         MoreError.Visibility = Visibility.Collapsed;
-        MoreSkeleton.Content = Skeletons.Rows(4, numbered: true);
+        MoreSkeleton.Content ??= Skeletons.Rows(4, numbered: true);
         try
         {
             if (_seenContinuations.Contains(token)) throw MusicException.BadResponse(200);
@@ -262,27 +281,30 @@ public sealed partial class PlaylistPage : Page
             _seenContinuations.Add(token);
             Append(more.Tracks);
             _continuation = more.Continuation;
-            DownloadButton.Refresh();
+            if (_continuation is null || (!_ordering && _fallback?.LoadAll != true)) DownloadButton.Refresh();
             UpdateEmpty();
+            UpdateEdit();
             return true;
         }
         catch (Exception)
         {
-            if (version == _loadVersion) MoreError.Visibility = Visibility.Visible;
+            if (version == _loadVersion)
+            {
+                MoreError.Visibility = Visibility.Visible;
+                DownloadButton.Refresh();
+            }
             return false;
         }
         finally
         {
-            if (version == _loadVersion)
-            {
-                MoreSkeleton.Content = null;
-            }
+            if (version == _loadVersion && (_continuation is null || _fallback?.LoadAll != true
+                || MoreError.Visibility == Visibility.Visible)) MoreSkeleton.Content = null;
         }
     }
 
     private void OnMoreRetryClick(object sender, RoutedEventArgs e)
     {
-        if (_continuation is { } token && _seenContinuations.Contains(token)) _ = LoadAsync(fresh: true);
+        if (_needsRefresh || _continuation is { } token && _seenContinuations.Contains(token)) _ = LoadAsync(fresh: true);
         else if (_fallback?.LoadAll == true) _ = LoadRemainingAsync();
         else _ = LoadMoreAsync();
     }
@@ -349,6 +371,89 @@ public sealed partial class PlaylistPage : Page
         }
     }
 
+    private void OnSortClick(object sender, RoutedEventArgs e)
+    {
+        if (!CanEdit) return;
+        if (SortCombined.IsChecked == true) _ = SaveOrderAsync(sort: PlaylistSort.Artist);
+        else App.Library.SetAutoSort(_id, false);
+    }
+
+    private async Task SaveOrderAsync(int[]? order = null, PlaylistSort? sort = null)
+    {
+        if (!CanEdit || _playlistSession is not { } session || _playlist?.Playlist.Id is not { } id) return;
+        var version = _loadVersion;
+        bool Current() => _active && version == _loadVersion && !Profiles.IsSwitching
+            && App.Account.PlaylistSession == session;
+        _editing = _ordering = true;
+        UpdateEdit();
+        TrackRow[]? original = null;
+        try
+        {
+            if (sort is { } key)
+            {
+                if (!await LoadRemainingAsync())
+                {
+                    if (Current()) App.Shell?.Note("Couldn't load every song. The playlist hasn't been sorted.");
+                    return;
+                }
+                var songs = _songs.ToArray();
+                order = await Task.Run(() => PlaylistOrder.SortedIndices(songs, key));
+                if (!Current()) return;
+                if (!order.Where((index, i) => index != i).Any())
+                {
+                    App.Library.SetAutoSort(id, true);
+                    return;
+                }
+                original = _rows.ToArray();
+                _rows = new ObservableCollection<TrackRow>(order.Select(i => original[i]));
+                Tracks.ItemsSource = _rows;
+            }
+            else if (order is not null)
+            {
+                // ListView already moved the row. Recover the pre-drag occurrence order.
+                original = new TrackRow[order.Length];
+                for (var i = 0; i < order.Length; i++) original[order[i]] = _rows[i];
+            }
+            else return;
+
+            SyncRows();
+            await App.Account.ReorderPlaylistAsync(session, id,
+                Array.ConvertAll(original, row => row.PlaylistSetVideoId), order, _orderOrigin, autoSort: sort.HasValue);
+            if (Current()) App.Shell?.Note("Playlist order saved to YouTube Music.");
+        }
+        catch (Exception)
+        {
+            if (version != _loadVersion || !_active) return;
+            if (original is not null)
+            {
+                // A failed batch may have applied some moves. Restore the last known
+                // order while asking the server for its authoritative state.
+                _rows = new ObservableCollection<TrackRow>(original.Concat(_rows.Skip(original.Length)));
+                SyncRows();
+                Tracks.ItemsSource = _rows;
+            }
+            if (Current())
+            {
+                App.Shell?.Note("Couldn't confirm the new order. Refreshing from YouTube Music.");
+                await LoadAsync(fresh: true);
+            }
+        }
+        finally
+        {
+            _editing = _ordering = false;
+            if (_active) UpdateEdit();
+        }
+    }
+
+    private void SyncRows()
+    {
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            _rows[i].Renumber(i + 1);
+            _songs[i] = _rows[i].Song;
+        }
+    }
+
     private IEnumerable<MenuFlyoutItemBase> TrackActions(TrackRow row)
     {
         if (!CanEdit || row.PlaylistSetVideoId is not { } setId || _playlistSession is not { } session
@@ -412,9 +517,9 @@ public sealed partial class PlaylistPage : Page
         }
     }
 
-    private void OnPlaylistEdited(string id) => DispatcherQueue.TryEnqueue(() =>
+    private void OnPlaylistEdited(string id, Guid origin) => DispatcherQueue.TryEnqueue(() =>
     {
-        if (_active && _playlist?.Playlist.Id == id && _playlistSession == App.Account.PlaylistSession)
+        if (_active && origin != _orderOrigin && _playlist?.Playlist.Id == id && _playlistSession == App.Account.PlaylistSession)
             _ = LoadAsync(fresh: true);
     });
 
@@ -425,6 +530,11 @@ public sealed partial class PlaylistPage : Page
         RenameButton.Visibility = _playlist is { CanEdit: true } && _playlistSession is { } session
             && App.Account.PlaylistSession == session ? Visibility.Visible : Visibility.Collapsed;
         RenameButton.IsEnabled = CanEdit;
+        OrderBar.Visibility = _rows.Count > 1 || _continuation is not null ? RenameButton.Visibility : Visibility.Collapsed;
+        if (!_ordering) SortCombined.IsChecked = App.Library.AutoSortEnabled(_id);
+        SortCombined.IsEnabled = CanEdit;
+        Ordering.Visibility = _ordering ? Visibility.Visible : Visibility.Collapsed;
+        Ordering.IsActive = _ordering;
     }
 
     private void UpdateEmpty()
@@ -455,7 +565,8 @@ public sealed partial class PlaylistPage : Page
     {
         var saved = _playlist is { } page && App.Library.IsSavedPlaylist(page.Playlist.Id);
         SaveIcon.Glyph = saved ? "" : "";
-        SaveIcon.Foreground = (Brush)Application.Current.Resources[saved ? "AccentTextFillColorPrimaryBrush" : "TextFillColorPrimaryBrush"];
+        if (saved) SaveIcon.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0xF5, 0x39, 0x74));
+        else SaveIcon.ClearValue(IconElement.ForegroundProperty);
         ToolTipService.SetToolTip(SaveButton, saved ? "Remove from Library" : "Save to Library");
     }
 

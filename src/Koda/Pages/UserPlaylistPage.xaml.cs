@@ -1,8 +1,10 @@
 using System;
+using System.Collections.ObjectModel;
 using System.Linq;
 using Koda.Core;
 using Koda.Helpers;
 using Koda.Playback;
+using Koda.Services;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -22,18 +24,17 @@ public sealed partial class UserPlaylistPage : Page
     private Guid _id;
     private UserPlaylist? _playlist;
     private Song[] _songs = [];
+    private ObservableCollection<TrackRow> _rows = [];
+    private bool _saving;
+    private bool _active;
 
     public UserPlaylistPage()
     {
         InitializeComponent();
+        CollectionLayout.Attach(CollectionHeader, MosaicTile, HeroTitle, CollectionActions);
         SongMenu.Attach(Tracks, () => _songs, RowActions, playlist: () => Source);
-        App.Library.Changed += OnLibraryChanged;
-        PlaylistCovers.Changed += OnCoverChanged;
-        Unloaded += (_, _) =>
-        {
-            App.Library.Changed -= OnLibraryChanged;
-            PlaylistCovers.Changed -= OnCoverChanged;
-        };
+        PlaylistDrag.Attach(Tracks, () => _rows, () => CanReorder, order => _ = SaveOrderAsync(order),
+            row => _ = PlaybackService.Instance.PlayNowAsync(row.Song, _songs, Source));
     }
 
     private PlaylistReference? Source => _playlist is { } playlist ? PlaylistReference.From(playlist) : null;
@@ -41,6 +42,9 @@ public sealed partial class UserPlaylistPage : Page
     protected override void OnNavigatedTo(NavigationEventArgs args)
     {
         base.OnNavigatedTo(args);
+        _active = true;
+        App.Library.Changed += OnLibraryChanged;
+        PlaylistCovers.Changed += OnCoverChanged;
         if (args.Parameter is Guid id)
         {
             _id = id;
@@ -49,7 +53,63 @@ public sealed partial class UserPlaylistPage : Page
         Render();
     }
 
-    private void OnLibraryChanged() => DispatcherQueue.TryEnqueue(Render);
+    protected override void OnNavigatedFrom(NavigationEventArgs args)
+    {
+        _active = false;
+        App.Library.Changed -= OnLibraryChanged;
+        PlaylistCovers.Changed -= OnCoverChanged;
+        base.OnNavigatedFrom(args);
+    }
+
+    private void OnLibraryChanged() => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (!_active || Profiles.IsSwitching) return;
+        if (!ReferenceEquals(App.Library.UserPlaylist(_id), _playlist)) Render();
+        else if (_playlist is { } playlist && App.Library.IsPinned(PlaylistReference.From(playlist)) != _pinned)
+            BuildMore(playlist);
+    });
+
+    private bool _pinned;
+    private bool CanReorder => _active && !_saving && !Profiles.IsSwitching && _songs.Length > 1
+        && ReferenceEquals(App.Library.UserPlaylist(_id), _playlist);
+
+    private void OnSortClick(object sender, RoutedEventArgs e) =>
+        _ = SaveOrderAsync(autoSort: SortCombined.IsChecked == true);
+
+    private async Task SaveOrderAsync(int[]? order = null, bool autoSort = false)
+    {
+        if (!CanReorder || _playlist is not { } current) return;
+        _saving = true;
+        UpdateOrdering();
+        try
+        {
+            var library = App.Library;
+            await Task.Run(() => library.ReorderPlaylist(current, order ?? (autoSort
+                ? PlaylistOrder.SortedIndices(current.Songs, PlaylistSort.Artist)
+                : Enumerable.Range(0, current.Songs.Length).ToArray()), autoSort));
+            if (_active && !Profiles.IsSwitching && !ReferenceEquals(_playlist, library.UserPlaylist(_id))) Render();
+        }
+        catch (Exception)
+        {
+            if (!_active || Profiles.IsSwitching) return;
+            Render();
+            App.Shell?.Note("Couldn't change this playlist's order.");
+        }
+        finally
+        {
+            _saving = false;
+            if (_active && !Profiles.IsSwitching) UpdateOrdering();
+        }
+    }
+
+    private void UpdateOrdering()
+    {
+        OrderBar.Visibility = _songs.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (!_saving) SortCombined.IsChecked = _playlist?.AutoSort == true;
+        SortCombined.IsEnabled = CanReorder;
+        Ordering.Visibility = _saving ? Visibility.Visible : Visibility.Collapsed;
+        Ordering.IsActive = _saving;
+    }
 
     private void OnCoverChanged(PlaylistReference changed) => DispatcherQueue.TryEnqueue(() =>
     {
@@ -73,7 +133,11 @@ public sealed partial class UserPlaylistPage : Page
         DownloadButton.Songs = playlist.Songs;
         HeroTitle.Text = playlist.Name;
         HeroDetail.Text = Format.SongList(_songs);
-        Tracks.ItemsSource = playlist.Songs.Select((s, i) => new TrackRow(i + 1, s)).ToArray();
+        // A completed drag already put the rows in place. Keep their scroll position.
+        if (_rows.Count != _songs.Length
+            || !_rows.Select(row => row.Song).SequenceEqual(_songs, ReferenceEqualityComparer.Instance))
+            Tracks.ItemsSource = _rows = new ObservableCollection<TrackRow>(_songs.Select((s, i) => new TrackRow(i + 1, s)));
+        UpdateOrdering();
         BuildMosaic(playlist);
 
         var any = _songs.Length > 0;
@@ -90,13 +154,14 @@ public sealed partial class UserPlaylistPage : Page
 
     private void BuildMosaic(UserPlaylist playlist)
     {
+        Backdrop.Paint(HeaderArt, PlaylistReference.From(playlist).Artwork);
         // Keep the fallback glyph at the back; the covers go over it.
         while (Mosaic.Children.Count > 1)
         {
             Mosaic.Children.RemoveAt(1);
         }
 
-        if (PlaylistCovers.ImageFor(PlaylistReference.From(playlist), 200, customOnly: true) is { } cover)
+        if (PlaylistCovers.ImageFor(PlaylistReference.From(playlist), 320, customOnly: true) is { } cover)
         {
             ShowSingleCover(new Image { Source = cover, Stretch = Stretch.UniformToFill });
             return;
@@ -120,6 +185,7 @@ public sealed partial class UserPlaylistPage : Page
         if (art.Length < 4)
         {
             var image = new Image { Stretch = Stretch.UniformToFill };
+            Art.SetPixels(image, 320);
             Art.SetSource(image, art[0]);
             ShowSingleCover(image);
             return;
@@ -135,6 +201,7 @@ public sealed partial class UserPlaylistPage : Page
         for (var i = 0; i < 4; i++)
         {
             var image = new Image { Stretch = Stretch.UniformToFill };
+            Art.SetPixels(image, 192);
             Art.SetSource(image, art[i]);
             var tile = new Border
             {
@@ -186,6 +253,7 @@ public sealed partial class UserPlaylistPage : Page
         queue.IsEnabled = hasSongs;
         menu.Items.Add(queue);
         menu.Items.Add(new MenuFlyoutSeparator());
+        _pinned = App.Library.IsPinned(source);
         menu.Items.Add(Navigator.PinItem(source));
         PlaylistCovers.AddMenuItems(menu, source);
         menu.Items.Add(SongMenu.Item("Rename…", "\uE70F", () => _ = Dialogs.RenamePlaylistAsync(playlist)));
@@ -206,7 +274,7 @@ public sealed partial class UserPlaylistPage : Page
 
     private System.Collections.Generic.IEnumerable<MenuFlyoutItemBase> RowActions(Song song)
     {
-        if (_playlist is not { } playlist)
+        if (_saving || _playlist is not { } playlist)
         {
             yield break;
         }

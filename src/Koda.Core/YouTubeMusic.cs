@@ -56,14 +56,18 @@ public sealed partial class YouTubeMusic : IDisposable
     private readonly bool _identityOwned;
 
     /// <summary>The request budget the shell shares: 20s, 6 connections, nothing cached by HTTP.</summary>
-    public static HttpClient NewSessionHttp() => new(new SocketsHttpHandler
+    public static HttpClient NewSessionHttp() => new(NewSessionHandler())
+    {
+        Timeout = TimeSpan.FromSeconds(20),
+    };
+
+    internal static SocketsHttpHandler NewSessionHandler() => new()
     {
         AutomaticDecompression = System.Net.DecompressionMethods.All,
         MaxConnectionsPerServer = 6,
         UseCookies = false,
-    })
-    {
-        Timeout = TimeSpan.FromSeconds(20),
+        // Signed requests set Cookie explicitly. Never forward it through a redirect.
+        AllowAutoRedirect = false,
     };
 
     /// <summary>A cached page, kept per session: signed in, pages carry the account's state
@@ -77,12 +81,12 @@ public sealed partial class YouTubeMusic : IDisposable
     {
         var payload = new JsonObject { ["browseId"] = "FEmusic_home" };
         if (@params is not null) payload["params"] = @params;
-        return Pages.Shelves(await _api.MusicAsync("browse", payload, cancellation));
+        return Pages.Shelves(await _api.MusicAsync("browse", payload, cancellation).ConfigureAwait(false));
     }
 
     public Task<ShelfPage> ExploreAsync(CancellationToken cancellation = default) =>
         Page("explore", async () =>
-            Pages.Shelves(await _api.MusicAsync("browse", new JsonObject { ["browseId"] = "FEmusic_explore" }, cancellation)));
+            Pages.Shelves(await _api.MusicAsync("browse", new JsonObject { ["browseId"] = "FEmusic_explore" }, cancellation).ConfigureAwait(false)));
 
     /// <summary>YouTube Music's charts for a country by its two-letter code ("ZZ" is global),
     /// or for the region YouTube places the listener in when null.</summary>
@@ -180,21 +184,21 @@ public sealed partial class YouTubeMusic : IDisposable
 
     private async Task<PlaylistPage> FetchPlaylistAsync(string id, CancellationToken cancellation)
     {
-        var root = await _api.MusicAsync("browse", new JsonObject { ["browseId"] = "VL" + id }, cancellation);
+        var root = await _api.MusicAsync("browse", new JsonObject { ["browseId"] = "VL" + id }, cancellation).ConfigureAwait(false);
         return Pages.Playlist(root, id) ?? throw MusicException.BadResponse(200);
     }
 
     /// <summary>The next page of a playlist's tracks.</summary>
     public async Task<PlaylistTrackPage> PlaylistMoreAsync(string continuation, CancellationToken cancellation = default)
     {
-        var root = await FetchPlaylistContinuationAsync(continuation, cancellation);
+        var root = await FetchPlaylistContinuationAsync(continuation, cancellation).ConfigureAwait(false);
         return new PlaylistTrackPage(Pages.PlaylistTracks(root), Pages.PlaylistContinuation(root));
     }
 
     private async Task<Json> FetchPlaylistContinuationAsync(string continuation, CancellationToken cancellation,
         Signing signing = Signing.IfSignedIn)
     {
-        var root = await _api.MusicAsync("browse", new JsonObject { ["continuation"] = continuation }, cancellation, signing);
+        var root = await _api.MusicAsync("browse", new JsonObject { ["continuation"] = continuation }, cancellation, signing).ConfigureAwait(false);
         return Pages.HasPlaylistShelf(root) ? root : throw MusicException.BadResponse(200);
     }
 

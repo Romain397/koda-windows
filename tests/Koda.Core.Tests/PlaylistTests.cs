@@ -66,7 +66,7 @@ public class PlaylistTests
         using var account = new YouTubeAccount(music, new Library(null), new Settings(), new TestSecretStore(), Fixtures.Scratch);
         var session = account.PlaylistSession!;
         var edited = new List<string>();
-        account.PlaylistEdited += edited.Add;
+        account.PlaylistEdited += (id, _) => edited.Add(id);
         var song = Pages.PlaylistSongs(Fixtures.Load("playlist.json"))[0];
 
         var playlists = await account.EditablePlaylistsAsync(session, song.Id);
@@ -115,7 +115,7 @@ public class PlaylistTests
         using var account = new YouTubeAccount(music, new Library(null), new Settings(), new TestSecretStore(), Fixtures.Scratch);
         var session = account.PlaylistSession!;
         var edits = new List<string>();
-        account.PlaylistEdited += edits.Add;
+        account.PlaylistEdited += (id, _) => edits.Add(id);
 
         Assert.Equal(0, await account.AddPlaylistSongsAsync(session, "PLowned", [existing]));
         Assert.Empty(handler.Writes);
@@ -173,6 +173,88 @@ public class PlaylistTests
         Assert.Equal(12, handler.PlaylistReads);
     }
 
+    [Fact]
+    public async Task RemoteSortRemembersEvenAnUnchangedOrderAndClearsAfterManualMove()
+    {
+        var handler = new PlaylistHandler();
+        var library = new Library(null);
+        using var music = TestMusic(handler);
+        using var account = new YouTubeAccount(music, library, new Settings(), new TestSecretStore(), Fixtures.Scratch);
+        var session = account.PlaylistSession!;
+        await account.ReorderPlaylistAsync(session, "PLowned", ["a", "b"], [0, 1], autoSort: true);
+        Assert.Empty(handler.Writes);
+        Assert.True(library.AutoSortEnabled("VLPLowned"));
+        await account.MovePlaylistTrackAsync(session, "VLPLowned", "b", "a");
+        Assert.False(library.AutoSortEnabled("PLowned"));
+        Assert.Single(handler.Writes);
+    }
+
+    [Fact]
+    public async Task ReorderBatchesMovesOnlyAndNotifiesOnce()
+    {
+        var handler = new PlaylistHandler();
+        using var music = TestMusic(handler);
+        using var account = new YouTubeAccount(music, new Library(null), new Settings(), new TestSecretStore(), Fixtures.Scratch);
+        var edits = new List<string>();
+        var origin = Guid.NewGuid();
+        account.PlaylistEdited += (id, source) =>
+        {
+            Assert.Equal(origin, source);
+            edits.Add(id);
+        };
+        var ids = Enumerable.Range(0, 102).Select(i => $"row-{i}").ToArray();
+        var order = Enumerable.Range(0, ids.Length).Reverse().ToArray();
+        await account.ReorderPlaylistAsync(account.PlaylistSession!, "PLowned", ids, order, origin);
+        Assert.Equal(["PLowned"], edits);
+        Assert.Equal([50, 50, 1], handler.Writes.Select(w => w["actions"]!.AsArray().Count));
+        var result = ids.ToList();
+        foreach (var action in handler.Writes.SelectMany(w => w["actions"]!.AsArray()))
+        {
+            Assert.Equal("ACTION_MOVE_VIDEO_BEFORE", action!["action"]!.GetValue<string>());
+            result.Remove(action["setVideoId"]!.GetValue<string>());
+            result.Insert(result.IndexOf(action["movedSetVideoIdSuccessor"]!.GetValue<string>()),
+                action["setVideoId"]!.GetValue<string>());
+        }
+        Assert.Equal(ids.Reverse(), result);
+    }
+
+    [Fact]
+    public async Task RejectedBatchStopsRemainingWritesAndDoesNotReportSuccess()
+    {
+        var handler = new PlaylistHandler();
+        handler.OnWrite = () => handler.Reject = handler.Writes.Count == 2;
+        using var music = TestMusic(handler);
+        using var account = new YouTubeAccount(music, new Library(null), new Settings(), new TestSecretStore(), Fixtures.Scratch);
+        var edits = 0;
+        account.PlaylistEdited += (_, _) => edits++;
+        var ids = Enumerable.Range(0, 130).Select(i => $"row-{i}").ToArray();
+        var order = Enumerable.Range(0, ids.Length).ToArray();
+        await account.ReorderPlaylistAsync(account.PlaylistSession!, "PLowned", ids, order);
+        Assert.Empty(handler.Writes);
+        Array.Reverse(order);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            account.ReorderPlaylistAsync(account.PlaylistSession!, "PLowned", ids, order));
+        Assert.Equal(2, handler.Writes.Count);
+        Assert.Equal(0, edits);
+    }
+
+    [Fact]
+    public async Task ReorderStopsAtSessionChangeBetweenBatches()
+    {
+        var handler = new PlaylistHandler();
+        using var music = TestMusic(handler);
+        using var account = new YouTubeAccount(music, new Library(null), new Settings(), new TestSecretStore(), Fixtures.Scratch);
+        var edits = new List<string>();
+        account.PlaylistEdited += (id, _) => edits.Add(id);
+        handler.OnWrite = () => music.Accounts.Deactivate();
+        var ids = Enumerable.Range(0, 102).Select(i => $"row-{i}").ToArray();
+        var error = await Assert.ThrowsAsync<MusicException>(() => account.ReorderPlaylistAsync(
+            account.PlaylistSession!, "PLowned", ids, Enumerable.Range(0, ids.Length).Reverse().ToArray()));
+        Assert.Equal(MusicException.Reason.SignedOut, error.Kind);
+        Assert.Single(handler.Writes);
+        Assert.Empty(edits);
+    }
+
     private static YouTubeMusic TestMusic(HttpMessageHandler handler)
     {
         var sessions = new AccountSessions();
@@ -186,6 +268,7 @@ public class PlaylistTests
     {
         internal List<JsonObject> Writes { get; } = [];
         internal bool Reject { get; set; }
+        internal Action? OnWrite { get; set; }
         internal int PlaylistReads { get; private set; }
         internal Func<JsonObject, string>? Read { get; init; }
 
@@ -214,6 +297,7 @@ public class PlaylistTests
             {
                 Assert.True(request.Headers.Contains("Authorization"));
                 Writes.Add(JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!.AsObject());
+                OnWrite?.Invoke();
                 response = Reject ? """{"status":"STATUS_FAILED"}""" : """{"status":"STATUS_SUCCEEDED"}""";
             }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(response) };

@@ -35,7 +35,7 @@ public static class AppIdentity
     public static void Register()
     {
         ClaimProcessIdentity();
-        PublishDisplayName();
+        if (!Program.IsPreview) PublishDisplayName();
     }
 
     /// <summary>
@@ -46,7 +46,7 @@ public static class AppIdentity
     {
         try
         {
-            SetCurrentProcessExplicitAppUserModelID(Aumid);
+            SetCurrentProcessExplicitAppUserModelID(Program.IsPreview ? "Koda.Desktop.Preview" : Aumid);
         }
         catch (Exception error)
         {

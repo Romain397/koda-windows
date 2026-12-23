@@ -48,7 +48,7 @@ public partial class App : Application
     public static Koda.Core.YouTubeAccount Account => Koda.Services.EngineHost.Account;
 
     /// <summary>Close-to-tray: shipped ON; the settings file holds the listener's choice.</summary>
-    public static bool CloseToTray => Koda.Core.Settings.Current.CloseToTray;
+    public static bool CloseToTray => !Program.IsPreview && Koda.Core.Settings.Current.CloseToTray;
 
     /// <summary>App volume 0..100, remembered across launches with the shell settings.</summary>
     public static double Volume => Koda.Core.Settings.Current.Volume;
@@ -68,12 +68,13 @@ public partial class App : Application
 
         // The toast channel registers before any activation is read: a notification
         // clicked while Koda was closed arrives through NotificationInvoked.
-        Koda.Interop.Notifications.Initialize();
+        if (!Program.IsPreview) Koda.Interop.Notifications.Initialize();
 
-        // A crash leaves its real reason in the crash log (the Windows event log only shows 0xc000027b).
-        UnhandledException += (_, e) => WriteCrash($"{e.Message}\n{e.Exception}");
-        DebugSettings.XamlResourceReferenceFailed += (_, e) => WriteCrash($"resource: {e.Message}");
+        UnhandledException += (_, e) => WriteError("Unhandled exception", e.Exception);
+#if DEBUG
+        DebugSettings.XamlResourceReferenceFailed += (_, e) => System.Diagnostics.Debug.WriteLine(e.Message);
         DebugSettings.BindingFailed += (_, e) => System.Diagnostics.Debug.WriteLine(e.Message);
+#endif
     }
 
     /// <summary>The window is going away: stop pointing the shell at it, so a closed
@@ -104,15 +105,28 @@ public partial class App : Application
         }
     }
 
-    /// <summary>A failure the shell caught and carried on from: the page, the file, the reason.</summary>
-    internal static void WriteError(string source, Exception error) => WriteCrash($"{source}\n{error}");
+    // Messages can include signed URLs, filenames and account data. Use the fixed
+    // operation label, exception types and stack frames without source paths.
+    internal static void WriteError(string source, Exception? error)
+    {
+        var report = new System.Text.StringBuilder(source);
+        for (var depth = 0; depth < 4 && error is not null; depth++, error = error.InnerException)
+        {
+            report.AppendLine().AppendLine($"{error.GetType().FullName} (0x{error.HResult:X8})");
+            report.Append(new System.Diagnostics.StackTrace(error, false));
+        }
+        WriteCrash(report.ToString());
+    }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         // Shell integration that must exist before the first window: the Run entry
         // follows the listener's setting, and koda:// links point at this build.
-        Koda.Interop.Startup.Sync();
-        Koda.Interop.ProtocolActivation.Register();
+        if (!Program.IsPreview)
+        {
+            Koda.Interop.Startup.Sync();
+            Koda.Interop.ProtocolActivation.Register();
+        }
 
         try
         {
@@ -130,8 +144,8 @@ public partial class App : Application
         Koda.Services.Profiles.FollowAccount();
 
         Shell = new MainWindow();
-        Shell.Activate();
         Koda.Helpers.ShellChrome.ApplyTheme();
+        Shell.Activate();
 
         // Downloads the last session left unfinished carry on, now the window is up.
         Downloads.Start();

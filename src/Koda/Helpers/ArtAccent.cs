@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -17,104 +16,82 @@ namespace Koda.Helpers;
 /// </summary>
 public static class ArtAccent
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
-    private static readonly ConcurrentDictionary<string, Color?> Cache = new();
-
-    public static async Task<Color?> FromAsync(Artwork? artwork)
+    private static readonly HttpClient Http = new(new SocketsHttpHandler { UseCookies = false })
     {
-        if (artwork is null)
-        {
-            return null;
-        }
+        Timeout = TimeSpan.FromSeconds(8),
+        MaxResponseContentBufferSize = 2 * 1024 * 1024,
+    };
+    internal const int Side = 80;
+    private sealed record Swatch(Color? Accent, Color[]? Palette, byte[] Pixels);
+    private static readonly PageCache Cache = new(TimeSpan.FromMinutes(30), limit: 128);
 
-        var url = artwork.Resized(48);
-        if (Cache.TryGetValue(url.ToString(), out var known))
-        {
-            return known;
-        }
+    public static async Task<Color?> FromAsync(Artwork? artwork) => (await ColorsAsync(artwork))?.Accent;
 
-        Color? color;
+    public static async Task<Color[]?> PaletteAsync(Artwork? artwork) => (await ColorsAsync(artwork))?.Palette;
+
+    internal static async Task<byte[]?> CoverAsync(Artwork? artwork) => (await ColorsAsync(artwork))?.Pixels;
+
+    // One small download and decode shared by Home, Now Playing and lyric sharing.
+    private static async Task<Swatch?> ColorsAsync(Artwork? artwork)
+    {
+        if (artwork?.Url is not { IsAbsoluteUri: true, Scheme: "https" }) return null;
+        var url = artwork.Resized(Side);
         try
         {
-            var bytes = await Http.GetByteArrayAsync(url);
-            using var stream = new InMemoryRandomAccessStream();
-            await stream.WriteAsync(bytes.AsBuffer());
-            stream.Seek(0);
-            var decoder = await BitmapDecoder.CreateAsync(stream);
-            var pixels = await decoder.GetPixelDataAsync(
-                BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
-                new BitmapTransform { ScaledWidth = 32, ScaledHeight = 32 },
-                ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
-            color = Pick(pixels.DetachPixelData());
+            return await Cache.Value(url.AbsoluteUri, () => DecodeAsync(url));
         }
         catch (Exception)
         {
-            color = null;
+            return null;
         }
-
-        Cache[url.ToString()] = color;
-        return color;
     }
 
-    private static readonly ConcurrentDictionary<string, Color[]> Palettes = new();
-
-    /// <summary>
-    /// Three colours from a cover for the Now Playing background, strongest first: the
-    /// pixels binned by hue, each bin weighted by how many pixels and how vivid, and
-    /// the top three bins averaged. All are kept dark enough for white text on them.
-    /// A plain cover gives three shades of its own colour.
-    /// </summary>
-    public static async Task<Color[]?> PaletteAsync(Artwork? artwork)
+    private static async Task<Swatch> DecodeAsync(Uri url)
     {
-        if (artwork is null) return null;
-        var url = artwork.Resized(48).ToString();
-        if (Palettes.TryGetValue(url, out var known)) return known;
-        try
+        var bytes = await Http.GetByteArrayAsync(url);
+        using var stream = new InMemoryRandomAccessStream();
+        await stream.WriteAsync(bytes.AsBuffer());
+        stream.Seek(0);
+        var decoder = await BitmapDecoder.CreateAsync(stream);
+        var side = Math.Min(decoder.PixelWidth, decoder.PixelHeight);
+        if (side == 0 || (ulong)decoder.PixelWidth * decoder.PixelHeight > 32_000_000) throw new InvalidDataException();
+        var w = (uint)((ulong)decoder.PixelWidth * Side / side);
+        var h = (uint)((ulong)decoder.PixelHeight * Side / side);
+        if (w > Side * 8 || h > Side * 8) throw new InvalidDataException();
+        var pixels = (await decoder.GetPixelDataAsync(
+            BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
+            new BitmapTransform { ScaledWidth = w, ScaledHeight = h, InterpolationMode = BitmapInterpolationMode.Fant,
+                Bounds = new BitmapBounds { X = (w - Side) / 2, Y = (h - Side) / 2, Width = Side, Height = Side } },
+            ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage)).DetachPixelData();
+
+        const int bins = 12;
+        var weight = new double[bins + 1];
+        var sum = new (double R, double G, double B)[bins + 1];
+        for (var i = 0; i + 3 < pixels.Length; i += 4)
         {
-            var bytes = await Http.GetByteArrayAsync(url);
-            using var stream = new InMemoryRandomAccessStream();
-            await stream.WriteAsync(bytes.AsBuffer());
-            stream.Seek(0);
-            var decoder = await BitmapDecoder.CreateAsync(stream);
-            var pixels = (await decoder.GetPixelDataAsync(
-                BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
-                new BitmapTransform { ScaledWidth = 32, ScaledHeight = 32 },
-                ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage)).DetachPixelData();
-
-            const int bins = 12;
-            var weight = new double[bins + 1];
-            var sum = new (double R, double G, double B)[bins + 1];
-            for (var i = 0; i + 3 < pixels.Length; i += 4)
-            {
-                double b = pixels[i] / 255.0, g = pixels[i + 1] / 255.0, r = pixels[i + 2] / 255.0;
-                var max = Math.Max(r, Math.Max(g, b));
-                var min = Math.Min(r, Math.Min(g, b));
-                var light = (max + min) / 2;
-                var sat = max == min ? 0 : (max - min) / (1 - Math.Abs(2 * light - 1));
-                // Greys share one bin of their own so a monochrome cover still has a palette.
-                var bin = sat < 0.15 ? bins : (int)(Hue(r, g, b, max, min) / 360 * bins) % bins;
-                var w = 0.2 + sat;
-                weight[bin] += w;
-                sum[bin] = (sum[bin].R + r * w, sum[bin].G + g * w, sum[bin].B + b * w);
-            }
-
-            var top = Enumerable.Range(0, bins + 1).Where(i => weight[i] > 0)
-                .OrderByDescending(i => weight[i]).Take(3)
-                .Select(i => Dark(sum[i].R / weight[i], sum[i].G / weight[i], sum[i].B / weight[i])).ToList();
-            while (top.Count < 3 && top.Count > 0)
-            {
-                var c = top[^1];
-                top.Add(Color.FromArgb(255, (byte)(c.R * 0.7), (byte)(c.G * 0.7), (byte)(c.B * 0.7)));
-            }
-
-            var palette = top.Count == 0 ? null : top.ToArray();
-            if (palette is not null) Palettes[url] = palette;
-            return palette;
+            double b = pixels[i] / 255.0, g = pixels[i + 1] / 255.0, r = pixels[i + 2] / 255.0;
+            var max = Math.Max(r, Math.Max(g, b));
+            var min = Math.Min(r, Math.Min(g, b));
+            var light = (max + min) / 2;
+            var sat = max == min ? 0 : (max - min) / (1 - Math.Abs(2 * light - 1));
+            // Greys share one bin of their own so a monochrome cover still has a palette.
+            var bin = sat < 0.15 ? bins : (int)(Hue(r, g, b, max, min) / 360 * bins) % bins;
+            var importance = 0.2 + sat;
+            weight[bin] += importance;
+            sum[bin] = (sum[bin].R + r * importance, sum[bin].G + g * importance, sum[bin].B + b * importance);
         }
-        catch (Exception)
+
+        var top = Enumerable.Range(0, bins + 1).Where(i => weight[i] > 0)
+            .OrderByDescending(i => weight[i]).Take(3)
+            .Select(i => Dark(sum[i].R / weight[i], sum[i].G / weight[i], sum[i].B / weight[i])).ToList();
+        while (top.Count < 3 && top.Count > 0)
         {
-            return null;
+            var c = top[^1];
+            top.Add(Color.FromArgb(255, (byte)(c.R * 0.7), (byte)(c.G * 0.7), (byte)(c.B * 0.7)));
         }
+
+        var palette = top.Count == 0 ? null : top.ToArray();
+        return new Swatch(Pick(pixels), palette, pixels);
     }
 
     private static double Hue(double r, double g, double b, double max, double min)

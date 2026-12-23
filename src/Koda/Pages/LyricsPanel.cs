@@ -129,6 +129,7 @@ internal sealed class LyricsPanel : IDisposable
     {
         _scroll = scroll;
         _lines = lines;
+        _lines.ActualThemeChanged += OnThemeChanged;
 
         // The glide: the panel moves to the line being sung, never jumps.
         _tween = queue.CreateTimer();
@@ -234,7 +235,7 @@ internal sealed class LyricsPanel : IDisposable
             {
                 Text = lyrics.Plain,
                 TextWrapping = TextWrapping.Wrap,
-                Foreground = Brush(0xD9),
+                Opacity = 0.9,
             };
             Shape(plain, size);
             _lines.Children.Add(plain);
@@ -295,7 +296,6 @@ internal sealed class LyricsPanel : IDisposable
                     Text = line.Text.Length == 0 ? "♪" : line.Text,
                     TextWrapping = TextWrapping.Wrap,
                     TextAlignment = textSide,
-                    Foreground = Brush(0xFF),
                     RenderTransform = transform,
                 };
                 Shape(lineText, fontSize);
@@ -351,7 +351,7 @@ internal sealed class LyricsPanel : IDisposable
     }
 
     /// <summary>Three dots that fill in turn through an instrumental gap.</summary>
-    private static StackPanel MakeDots(List<Ellipse> dots)
+    private StackPanel MakeDots(List<Ellipse> dots)
     {
         var host = new StackPanel
         {
@@ -362,7 +362,7 @@ internal sealed class LyricsPanel : IDisposable
         };
         for (var dot = 0; dot < 3; dot++)
         {
-            var ellipse = new Ellipse { Width = 6, Height = 6, Fill = Brush(0x4D) };
+            var ellipse = new Ellipse { Width = 6, Height = 6, Fill = new SolidColorBrush(Ink(0x4D)) };
             host.Children.Add(ellipse);
             dots.Add(ellipse);
         }
@@ -379,9 +379,9 @@ internal sealed class LyricsPanel : IDisposable
             EndPoint = new Windows.Foundation.Point(1, 0),
             GradientStops =
             {
-                new GradientStop { Color = Brush(0xFF).Color, Offset = 0 },
-                new GradientStop { Color = Brush(0xFF).Color, Offset = 0 },
-                new GradientStop { Color = Brush(0x61).Color, Offset = 0.0001 },
+                new GradientStop { Color = Ink(0xFF), Offset = 0 },
+                new GradientStop { Color = Ink(0xFF), Offset = 0 },
+                new GradientStop { Color = Ink(0x61), Offset = 0.0001 },
             },
         };
 
@@ -687,13 +687,13 @@ internal sealed class LyricsPanel : IDisposable
         }
     }
 
-    private static void FillDots(IReadOnlyList<Ellipse> dots, double progress)
+    private void FillDots(IReadOnlyList<Ellipse> dots, double progress)
     {
         for (var dot = 0; dot < dots.Count; dot++)
         {
             var fill = Math.Clamp(progress * dots.Count - dot, 0, 1);
             var alpha = (byte)(0x4D + (0xFF - 0x4D) * fill);
-            dots[dot].Fill = Brush(alpha);
+            ((SolidColorBrush)dots[dot].Fill).Color = Ink(alpha);
         }
     }
 
@@ -712,9 +712,7 @@ internal sealed class LyricsPanel : IDisposable
         var stops = word.Fill.GradientStops;
         stops[0].Offset = 0;
         stops[1].Offset = Math.Max(0, front - Feather);
-        stops[1].Color = Brush(0xFF).Color;
         stops[2].Offset = Math.Min(1, Math.Max(front, 0.0001));
-        stops[2].Color = Brush(0x61).Color;
 
         // The word rises as it is sung: a ripple through the line.
         word.Transform.TranslateY = -RisePixels * eased;
@@ -801,8 +799,23 @@ internal sealed class LyricsPanel : IDisposable
         return 1 + c3 * x * x * x + c1 * x * x;
     }
 
-    private static SolidColorBrush Brush(byte alpha) =>
-        new(Windows.UI.Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF));
+    private Color Ink(byte alpha) => _lines.ActualTheme == ElementTheme.Light
+        ? Color.FromArgb(alpha, 0x13, 0x11, 0x1C)
+        : Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF);
+
+    // Keep the current word, scroll offset and animation progress on a theme change.
+    private void OnThemeChanged(FrameworkElement sender, object args)
+    {
+        foreach (var row in _rows)
+        foreach (var word in row.WordItems.Concat(row.BackgroundItems))
+        {
+            var stops = word.Fill.GradientStops;
+            stops[0].Color = stops[1].Color = Ink(0xFF);
+            stops[2].Color = Ink(0x61);
+        }
+        foreach (var dot in _leadingDotItems.Concat(_rows.SelectMany(row => row.Dots)))
+            if (dot.Fill is SolidColorBrush brush) brush.Color = Ink(brush.Color.A);
+    }
 
     /// <summary>The lyric type: the Text optical size, semibold, a little tracked out and airy.
     /// The backing vocals are the same shape in a lighter weight.</summary>
@@ -820,6 +833,7 @@ internal sealed class LyricsPanel : IDisposable
 
     public void Dispose()
     {
+        _lines.ActualThemeChanged -= OnThemeChanged;
         _tween.Stop();
         _frame.Stop();
     }

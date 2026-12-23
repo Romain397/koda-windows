@@ -33,6 +33,22 @@ public class SettingsTests
     }
 
     [Fact]
+    public void ThemeSwitchPersistsAcrossRestartsWithoutChangingPlaybackPreferences()
+    {
+        var path = Path.Combine(Fixtures.Scratch, $"theme-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, """{ "volume": 42 }""");
+        var settings = Settings.Load(path);
+        Assert.Equal(Theme.System, settings.Theme);
+        foreach (var theme in new[] { Theme.Dark, Theme.Light, Theme.Dark, Theme.System })
+        {
+            settings.Update(s => s.Theme = theme);
+            settings = Settings.Load(path);
+            Assert.Equal(theme, settings.Theme);
+            Assert.Equal(42, settings.Volume);
+        }
+    }
+
+    [Fact]
     public void MusicVolumeMuteAndTheSelectedPanelSurviveRestart()
     {
         var path = Path.Combine(Fixtures.Scratch, $"player-settings-{Guid.NewGuid():N}.json");

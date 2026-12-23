@@ -17,40 +17,56 @@
             ItemTemplate="{StaticResource AlbumTrackRowTemplate}">
             <ListView.Header>
                 <StackPanel Padding="12,16,12,12" Spacing="20">
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Border Width="200" Height="200" CornerRadius="16" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                            <Grid>
-                                <FontIcon Glyph="&#xE93C;" FontSize="40" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                                <Image x:Name="HeroArt" helpers:Art.Pixels="200" Stretch="UniformToFill" />
-                            </Grid>
-                        </Border>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Bottom" Spacing="6">
-                            <TextBlock x:Name="HeroTitle" Style="{ThemeResource TitleLargeTextBlockStyle}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                            <HyperlinkButton x:Name="ArtistLink" Padding="0" Click="OnArtistClick" FontSize="16" />
-                            <TextBlock x:Name="HeroMeta" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
-                                <Button Style="{ThemeResource AccentButtonStyle}" Click="OnPlayClick" Padding="18,7">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon Glyph="&#xF5B0;" FontSize="14" />
-                                        <TextBlock Text="Play" />
-                                    </StackPanel>
-                                </Button>
-                                <Button Click="OnShuffleClick" Padding="18,7">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon Glyph="&#xE8B1;" FontSize="14" />
-                                        <TextBlock Text="Shuffle" />
-                                    </StackPanel>
-                                </Button>
-                                <controls:DownloadButton x:Name="DownloadButton" />
-                                <Button x:Name="SaveButton" Click="OnSaveClick" Padding="10,7" ToolTipService.ToolTip="Save to Library">
-                                    <FontIcon x:Name="SaveIcon" Glyph="&#xEB51;" FontSize="14" />
-                                </Button>
+                    <Grid x:Name="CollectionHeader" CornerRadius="23" BorderBrush="{ThemeResource GlassEdge}" BorderThickness="1"
+                          Background="{ThemeResource CanvasBase}">
+                        <Rectangle IsHitTestVisible="False">
+                            <Rectangle.Fill><ImageBrush x:Name="HeaderArt" Stretch="UniformToFill" /></Rectangle.Fill>
+                        </Rectangle>
+                        <Rectangle Fill="{ThemeResource HeroVeil}" IsHitTestVisible="False" />
+                        <Grid ColumnSpacing="20" RowSpacing="14" Padding="18">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Border x:Name="CollectionSleeve" Grid.RowSpan="2" Width="182" Height="182" CornerRadius="20" BorderThickness="1" BorderBrush="{ThemeResource GlassEdge}" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                <Grid>
+                                    <FontIcon Glyph="&#xE93C;" FontSize="40" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                    <Image x:Name="HeroArt" helpers:Art.Pixels="320" Stretch="UniformToFill" />
+                                </Grid>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Bottom" Spacing="4">
+                                <TextBlock x:Name="HeroTitle" FontSize="36" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                <HyperlinkButton x:Name="ArtistLink" Foreground="{ThemeResource ArtSecondary}" Padding="0" Click="OnArtistClick" FontSize="16" />
+                                <TextBlock x:Name="HeroMeta" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource ArtSecondary}" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
-                        </StackPanel>
+                            <Viewbox x:Name="CollectionActions" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Left"
+                                     VerticalAlignment="Top" StretchDirection="DownOnly">
+                                <StackPanel Spacing="8">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button Style="{ThemeResource AccentButtonStyle}" Background="{ThemeResource GlassAccent}" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" Click="OnPlayClick" CornerRadius="20" Padding="16,8">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon Glyph="&#xF5B0;" FontSize="14" />
+                                                <TextBlock Text="Play" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Click="OnShuffleClick" CornerRadius="20" Padding="16,8">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon Glyph="&#xE8B1;" FontSize="14" />
+                                                <TextBlock Text="Shuffle" />
+                                            </StackPanel>
+                                        </Button>
+                                        <controls:DownloadButton x:Name="DownloadButton" />
+                                        <Button x:Name="SaveButton" Click="OnSaveClick" Padding="10,7" ToolTipService.ToolTip="Save to Library">
+                                            <FontIcon x:Name="SaveIcon" Glyph="&#xEB51;" FontSize="14" />
+                                        </Button>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Viewbox>
+                        </Grid>
                     </Grid>
                     <TextBlock
                         x:Name="Description"

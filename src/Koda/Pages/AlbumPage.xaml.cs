@@ -19,11 +19,13 @@ public sealed partial class AlbumPage : Page
 {
     private string _id = "";
     private EngineAlbum? _album;
+    private bool _active;
     private Song[] _songs = [];
 
     public AlbumPage()
     {
         InitializeComponent();
+        CollectionLayout.Attach(CollectionHeader, CollectionSleeve, HeroTitle, CollectionActions);
         SongMenu.Attach(Tracks, () => _songs);
         App.Library.Changed += OnLibraryChanged;
         Unloaded += (_, _) => App.Library.Changed -= OnLibraryChanged;
@@ -32,11 +34,18 @@ public sealed partial class AlbumPage : Page
     protected override void OnNavigatedTo(NavigationEventArgs args)
     {
         base.OnNavigatedTo(args);
+        _active = true;
         if (args.Parameter is string id && id.Length > 0)
         {
             _id = id;
             _ = LoadAsync();
         }
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs args)
+    {
+        _active = false;
+        base.OnNavigatedFrom(args);
     }
 
     private async Task LoadAsync()
@@ -50,7 +59,7 @@ public sealed partial class AlbumPage : Page
         try
         {
             _album = await EngineHost.Music.AlbumAsync(_id);
-            Show(_album);
+            if (_active) Show(_album);
         }
         catch (Exception error)
         {
@@ -72,6 +81,7 @@ public sealed partial class AlbumPage : Page
             .Where(s => !string.IsNullOrEmpty(s));
         HeroMeta.Text = string.Join(" · ", meta);
         Art.SetSource(HeroArt, album.Artwork);
+        Backdrop.Paint(HeaderArt, album.Artwork);
         Description.Text = page.Description ?? "";
         Description.Visibility = page.Description is null ? Visibility.Collapsed : Visibility.Visible;
 
@@ -92,7 +102,8 @@ public sealed partial class AlbumPage : Page
     {
         var saved = _album is { } page && App.Library.IsSavedAlbum(page.Album.Id);
         SaveIcon.Glyph = saved ? "" : "";
-        SaveIcon.Foreground = (Brush)Application.Current.Resources[saved ? "AccentTextFillColorPrimaryBrush" : "TextFillColorPrimaryBrush"];
+        if (saved) SaveIcon.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0xF5, 0x39, 0x74));
+        else SaveIcon.ClearValue(IconElement.ForegroundProperty);
         ToolTipService.SetToolTip(SaveButton, saved ? "Remove from Library" : "Save to Library");
     }
 

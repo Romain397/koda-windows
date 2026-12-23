@@ -29,6 +29,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Program.cs is the entry point: single-instancing has to be decided before XAML starts. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <DefineConstants Condition="'$(KodaPreview)' == 'true'">$(DefineConstants);KODA_PREVIEW</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

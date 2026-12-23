@@ -112,7 +112,8 @@ public sealed partial class SettingsPage : Page
 
         SkipBox.SelectedIndex = Array.IndexOf(Settings.SkipIntervals, settings.SkipSeconds);
 
-        CloseToTraySwitch.IsOn = settings.CloseToTray;
+        OpenAtLoginSwitch.IsEnabled = CloseToTraySwitch.IsEnabled = !Program.IsPreview;
+        CloseToTraySwitch.IsOn = App.CloseToTray;
         OpenAtLoginSwitch.IsOn = Startup.IsEnabled;
         NotificationsSwitch.IsOn = settings.ShowsSongNotifications;
         RefreshEnergySaver();
@@ -804,8 +805,7 @@ public sealed partial class SettingsPage : Page
     {
         if (!_loaded || ThemeBox.SelectedIndex < 0) return;
         var theme = Enum.GetValues<Theme>()[ThemeBox.SelectedIndex];
-        App.Settings.Update(s => s.Theme = theme);
-        ShellChrome.ApplyTheme();
+        ShellChrome.SetTheme(theme);
     }
 
     private void OnAnimatedBackgroundToggled(object sender, RoutedEventArgs e)

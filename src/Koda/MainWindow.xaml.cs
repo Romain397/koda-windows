@@ -19,7 +19,6 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Media;
 using CoreVirtualKeyStates = Windows.UI.Core.CoreVirtualKeyStates;
 using VirtualKey = Windows.System.VirtualKey;
@@ -42,12 +41,11 @@ public sealed partial class MainWindow : Window
 
     /// <summary>The title bar is the standard Windows height. Its caption buttons are
     /// drawn by Windows and cannot be made smaller, so this is the floor.</summary>
-    private const double TitleBarHeight = 32;
+    private const double TitleBarHeight = 52;
 
     /// <summary>The title bar's own content follows the UI zoom, but not below 75%:
     /// a back button and a search field still have to be usable.</summary>
     private const double TitleBarMinScale = 0.75;
-    private const string PinDragFormat = "Koda.PlaylistPin";
 
     private TrayIconHost? _tray;
     private Taskbar? _taskbar;
@@ -63,8 +61,7 @@ public sealed partial class MainWindow : Window
     private string _playlistSignature = "";
     private bool _hasUpNext;
     private readonly List<NavigationViewItem> _playlistItems = [];
-    private PinDrag? _pinDrag;
-    private sealed record PinDrag(PlaylistReference Playlist, string Profile);
+    private readonly Dictionary<NavigationViewItem, IconElement> _pinIcons = [];
     private DispatcherQueueTimer? _statusTimer;
     private DispatcherQueueTimer? _suggestTimer;
     private CancellationTokenSource? _suggestCancel;
@@ -89,7 +86,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         _current = this;
 
-        Title = "Koda";
+        Title = AppTitle.Text = Program.IsPreview ? "Koda Preview" : "Koda";
         SystemBackdrop = new MicaBackdrop();
 
         var appWindow = AppWindow;
@@ -113,23 +110,23 @@ public sealed partial class MainWindow : Window
         _previousWndProc = Win32.SetWindowLongPtr(
             hwnd, Win32.GWLP_WNDPROC, Marshal.GetFunctionPointerForDelegate(SubclassedProc));
 
-        _smtc.Bind(hwnd, DispatcherQueue, OnSmtcButton);
+        if (!Program.IsPreview) _smtc.Bind(hwnd, DispatcherQueue, OnSmtcButton);
         _taskbar = new Taskbar(hwnd,
             () => _ = Playback.PreviousAsync(),
             Playback.Toggle,
             () => _ = Playback.NextAsync());
 
-        _tray = new TrayIconHost(
+        if (!Program.IsPreview) _tray = new TrayIconHost(
             hwnd,
             Path.Combine(AppContext.BaseDirectory, "Assets", "icon.ico"),
             () => Playback.IsPlaying ? "Pause" : "Play",
             OnTrayCommand);
 
         // The taskbar's Jump List: the transport without opening the window.
-        JumpList.Apply();
+        if (!Program.IsPreview) JumpList.Apply();
 
         var dispatch = DispatcherQueue.GetForCurrentThread();
-        ConnectWindowsMixer(dispatch);
+        if (!Program.IsPreview) ConnectWindowsMixer(dispatch);
         // Energy Saver quietly stills the decorative motion; the pages that move follow it.
         EnergySaver.Watch(dispatch);
         Playback.Connect(dispatch, _smtc);
@@ -226,6 +223,12 @@ public sealed partial class MainWindow : Window
     /// <summary>The window handle, for the shell integrations that need one.</summary>
     public nint Handle => WinRT.Interop.WindowNative.GetWindowHandle(this);
 
+    internal void ApplyTheme(ElementTheme theme)
+    {
+        Root.RequestedTheme = theme;
+        if (_mini?.Content is FrameworkElement mini) mini.RequestedTheme = theme;
+    }
+
     // MARK: title bar
 
     private void PaintCaptionButtons()
@@ -245,8 +248,7 @@ public sealed partial class MainWindow : Window
     private void OnActivated(object sender, WindowActivatedEventArgs args)
     {
         // Windows dims an inactive window's title; ours follows.
-        AppTitle.Foreground = (Brush)Application.Current.Resources[
-            args.WindowActivationState == WindowActivationState.Deactivated ? "TextFillColorTertiaryBrush" : "TextFillColorPrimaryBrush"];
+        AppTitle.Opacity = args.WindowActivationState == WindowActivationState.Deactivated ? 0.6 : 1;
 
         // SetWindowPlacement remembers the normal rectangle before the window is shown,
         // but WinUI activates it normal; the saved maximised state is applied once the
@@ -625,6 +627,7 @@ public sealed partial class MainWindow : Window
         }
 
         _playlistSignature = signature;
+        _pinIcons.Clear();
         foreach (var old in _playlistItems)
         {
             Nav.MenuItems.Remove(old);
@@ -638,7 +641,7 @@ public sealed partial class MainWindow : Window
             var pin = pins[index];
             var userPlaylist = pin.IsLocal && Guid.TryParse(pin.Id, out var id) ? library.UserPlaylist(id) : null;
             var item = BuildPlaylistItem(pin, userPlaylist, pinned: true);
-            if (pins.Length > 1) EnablePinReordering(item, pins, index);
+            EnablePinReordering(item, pins, index);
             Nav.MenuItems.Insert(pinnedAt++, item);
             _playlistItems.Add(item);
         }
@@ -674,12 +677,6 @@ public sealed partial class MainWindow : Window
             Icon = new FontIcon { Glyph = pinned ? "\uE718" : "\uE8FD" },
         };
 
-        if (pinned && PlaylistCovers.ImageFor(source, 24) is { } cover)
-        {
-            item.Icon = new ImageIcon { Source = cover, Width = 24, Height = 24 };
-            cover.ImageFailed += (_, _) => item.Icon = new FontIcon { Glyph = "\uE718" };
-        }
-
         var menu = new MenuFlyout();
         item.ContextFlyout = menu;
         menu.Items.Add(Navigator.PinItem(source));
@@ -703,41 +700,39 @@ public sealed partial class MainWindow : Window
     {
         var pin = pins[index];
         var profile = Profiles.ActiveKey;
-        item.CanDrag = true;
-        item.AllowDrop = true;
-        item.DragStarting += (_, args) =>
+        var label = (Grid)((DataTemplate)Root.Resources["PinnedPlaylistLabel"]).LoadContent();
+        label.DataContext = label.Tag = pin.Title;
+        item.Content = label;
+        item.Height = 54;
+        item.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        var image = (Image)label.FindName("PinArt");
+        var cover = PlaylistCovers.ImageFor(pin, 80);
+        if (cover is not null)
         {
-            if (!CanReorderPins(profile) || !App.Library.IsPinned(pin))
+            image.Source = cover;
+            item.Icon = new ImageIcon { Source = cover };
+        }
+        _pinIcons.Add(item, item.Icon);
+        if (Nav.IsPaneOpen) item.Icon = null;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, pin.Title);
+        ToolTipService.SetToolTip(item, pins.Length > 1 ? $"{pin.Title} · Drag to reorder" : pin.Title);
+        if (pins.Length < 2)
+        {
+            ((FrameworkElement)label.FindName("Grip")).Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        label.PointerPressed += (_, args) => PlaylistDrag.Pin(args, label, Nav, index, _playlistItems.Take(pins.Length),
+            () => profile == Profiles.ActiveKey && _pinIcons.ContainsKey(item) && Nav.IsPaneOpen,
+            () =>
             {
-                args.Cancel = true;
-                return;
-            }
-
-            _pinDrag = new PinDrag(pin, profile);
-            args.Data.SetData(PinDragFormat, "pin");
-            args.Data.RequestedOperation = DataPackageOperation.Move;
-        };
-        item.DragOver += (_, args) =>
-        {
-            if (PinForDrop(pin, args) is null) return;
-
-            var after = args.GetPosition(item).Y >= item.ActualHeight / 2;
-            args.AcceptedOperation = DataPackageOperation.Move;
-            args.DragUIOverride.Caption = after ? $"Move after {pin.Title}" : $"Move before {pin.Title}";
-            args.DragUIOverride.IsCaptionVisible = true;
-            args.Handled = true;
-        };
-        item.Drop += (_, args) =>
-        {
-            if (PinForDrop(pin, args) is not { } drag) return;
-
-            var after = args.GetPosition(item).Y >= item.ActualHeight / 2;
-            args.AcceptedOperation = DataPackageOperation.Move;
-            args.Handled = true;
-            _pinDrag = null;
-            App.Library.MovePinnedPlaylist(drag.Playlist, pin, after);
-        };
-        item.DropCompleted += (_, _) => _pinDrag = null;
+                if (pin.IsLocal && Guid.TryParse(pin.Id, out var id))
+                    NavigateRoot(typeof(UserPlaylistPage), id, Navigator.PlaylistTag(pin));
+                else if (!pin.IsLocal)
+                    NavigateRoot(typeof(PlaylistPage), new PlaylistPage.PlaylistRequest(pin.Id, pin.Title,
+                        null, pin.Artwork, LoadAll: true), Navigator.PlaylistTag(pin));
+            },
+            (to, after) => App.Library.MovePinnedPlaylist(pin, pins[to], after));
 
         var menu = (MenuFlyout)item.ContextFlyout;
         if (index > 0)
@@ -756,11 +751,20 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private static bool CanReorderPins(string profile) => !Profiles.IsSwitching && profile == Profiles.ActiveKey;
+    internal void ShowInsertion(FrameworkElement? row, bool after)
+    {
+        if (row is null)
+        {
+            PinInsertion.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var edge = row.TransformToVisual(ZoomContent).TransformPoint(new Windows.Foundation.Point(0, after ? row.ActualHeight : 0));
+        PinInsertion.Width = Math.Max(0, row.ActualWidth - 16);
+        PinInsertion.Margin = new Thickness(edge.X + 8, edge.Y - 1.5, 0, 0);
+        PinInsertion.Visibility = Visibility.Visible;
+    }
 
-    private PinDrag? PinForDrop(PlaylistReference target, DragEventArgs args) =>
-        _pinDrag is { } drag && CanReorderPins(drag.Profile) && !drag.Playlist.SamePlaylist(target)
-        && args.DataView.Contains(PinDragFormat) && App.Library.IsPinned(target) ? drag : null;
+    private static bool CanReorderPins(string profile) => !Profiles.IsSwitching && profile == Profiles.ActiveKey;
 
     private async System.Threading.Tasks.Task DeletePlaylistAsync(Koda.Core.UserPlaylist playlist)
     {
@@ -803,8 +807,11 @@ public sealed partial class MainWindow : Window
         UpdatePaneChrome();
     }
 
-    private void UpdatePaneChrome() =>
+    private void UpdatePaneChrome()
+    {
         UpNextItem.Visibility = _hasUpNext ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (item, icon) in _pinIcons) item.Icon = Nav.IsPaneOpen ? null : icon;
+    }
 
     private void ShowQueue()
     {
@@ -1129,6 +1136,8 @@ public sealed partial class MainWindow : Window
         }
 
         var layoutWidth = width / _titleScale;
+        var searchWidth = Math.Clamp(layoutWidth - 360, 208, 460);
+        if (Math.Abs(TitleSearch.Width - searchWidth) > 0.5) TitleSearch.Width = searchWidth;
         var layoutHeight = height / _titleScale;
         if (!double.IsFinite(TitleBarContent.Width) || Math.Abs(TitleBarContent.Width - layoutWidth) > 0.5)
         {
@@ -1151,6 +1160,7 @@ public sealed partial class MainWindow : Window
     {
         var song = Playback.CurrentSong;
         TrackTitleText.Text = song?.Title ?? "Nothing playing";
+        if (song is not null) GlassMotion.Scale(PlayerSleeve, 0.88f, 1, 320);
         TrackArtistText.Text = song?.ArtistLine ?? "";
         UpdatePlaylistPlayback();
         RefreshNextUp();
@@ -1195,15 +1205,16 @@ public sealed partial class MainWindow : Window
         var playingTag = Playback.IsPlaying && playlist is not null ? Navigator.PlaylistTag(playlist) : null;
         foreach (var item in _playlistItems)
         {
+            var title = item.Content is FrameworkElement { Tag: string name } ? name : item.Content as string;
             if (playingTag is not null && item.Tag as string == playingTag)
             {
                 item.InfoBadge ??= new InfoBadge { IconSource = new FontIconSource { Glyph = "\uE768" } };
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, $"{item.Content}, playing");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, $"{title}, playing");
             }
             else if (item.InfoBadge is not null)
             {
                 item.InfoBadge = null;
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, item.Content as string ?? "");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, title ?? "");
             }
         }
     }
@@ -1259,9 +1270,8 @@ public sealed partial class MainWindow : Window
     {
         var liked = Playback.CurrentSong is { } song && App.Library.IsLiked(song);
         LikeIcon.Glyph = liked ? "" : "";
-        LikeIcon.Foreground = liked
-            ? (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"]
-            : (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        if (liked) LikeIcon.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0xF5, 0x39, 0x74));
+        else LikeIcon.ClearValue(IconElement.ForegroundProperty);
         var label = liked ? "Remove from Liked" : "Add to Liked";
         ToolTipService.SetToolTip(LikeButton, label);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LikeButton, label);
@@ -1396,8 +1406,11 @@ public sealed partial class MainWindow : Window
 
     private void OnPlayerBarSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        // Under 760 the volume goes speaker-only.
-        VolumeSlider.Visibility = e.NewSize.Width < 760 ? Visibility.Collapsed : Visibility.Visible;
+        var width = e.NewSize.Width;
+        var slider = width >= 860;
+        VolumeSlider.Visibility = slider ? Visibility.Visible : Visibility.Collapsed;
+        VolumeSlider.Width = width < 1040 ? 80 : 110;
+        OutputColumn.MinWidth = slider ? VolumeSlider.Width + 160 : 156;
     }
 
     // MARK: Windows mixer

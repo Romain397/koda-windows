@@ -22,8 +22,12 @@ public class PlaylistPinsTests
         Assert.Equal([second, last, first], library.PinnedPlaylists);
         library.MovePinnedPlaylist(first, second, after: false);
         library.MovePinnedPlaylist(last, first, after: true);
+        var changes = 0;
+        library.Changed += () => changes++;
+        library.MovePinnedPlaylist(last, first, after: true);
         library.MovePinnedPlaylist(first, first, after: true);
         library.MovePinnedPlaylist(second, new PlaylistReference("PLmissing", "Missing", false), after: false);
+        Assert.Equal(0, changes);
 
         var reopened = new Library(folder);
         Assert.Equal([first, last, second], reopened.PinnedPlaylists);

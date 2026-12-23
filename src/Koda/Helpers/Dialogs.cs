@@ -102,6 +102,10 @@ public static class Dialogs
                 : added == requested ? $"Updated {playlist.Title} on YouTube Music."
                 : $"Added {added} songs to {playlist.Title}. Skipped songs already there.");
         }
+        catch (YouTubeAccount.PlaylistSortException)
+        {
+            App.Shell?.Note("Songs added. Couldn't confirm the order on YouTube Music. Try sorting again.");
+        }
         catch (Exception error)
         {
             App.Shell?.Note($"Couldn't update the YouTube Music playlist. {Errors.Describe(error)}");

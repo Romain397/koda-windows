@@ -8,9 +8,33 @@
     xmlns:controls="using:Koda.Controls"
     Title="Koda">
 
-    <Grid x:Name="Root">
+    <Grid x:Name="Root" Background="{ThemeResource CanvasBase}">
+        <Grid.Resources>
+            <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
+            <Thickness x:Key="NavigationViewContentGridBorderThickness">0</Thickness>
+            <CornerRadius x:Key="NavigationViewContentGridCornerRadius">20</CornerRadius>
+            <DataTemplate x:Key="PinnedPlaylistLabel">
+                <Grid ColumnSpacing="10" Background="Transparent" Height="48">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="40" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="40" Height="40" CornerRadius="9" Background="{ThemeResource GlassTile}">
+                        <Grid>
+                            <FontIcon Glyph="&#xE718;" FontSize="14" />
+                            <Image x:Name="PinArt" Stretch="UniformToFill" />
+                        </Grid>
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="{Binding}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" x:Name="Grip" Text="⋮⋮" FontSize="14" VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Grid>
+            </DataTemplate>
+        </Grid.Resources>
         <Grid.RowDefinitions>
-            <RowDefinition Height="32" />
+            <RowDefinition Height="52" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -50,17 +74,18 @@
                         AutomationProperties.Name="Back">
                         <FontIcon Glyph="&#xE72B;" FontSize="14" />
                     </Button>
-                    <Image Source="ms-appx:///Assets/icon.png" Width="18" Height="18" Margin="4,0,0,0" VerticalAlignment="Center" />
+                    <Image Source="ms-appx:///Assets/icon.png" Width="26" Height="26" Margin="8,0,0,0" VerticalAlignment="Center" />
                     <TextBlock
                         x:Name="AppTitle"
                         Text="Koda"
                         Margin="8,0,0,0"
                         VerticalAlignment="Center"
-                        Style="{ThemeResource CaptionTextBlockStyle}" />
+                        FontSize="17" FontWeight="SemiBold" />
                 </StackPanel>
 
                 <AutoSuggestBox
-                    x:Name="TitleSearch"
+                    x:Name="TitleSearch" CornerRadius="18"
+                    Background="{ThemeResource GlassTile}" BorderBrush="{ThemeResource GlassRim}"
                     Grid.Column="3"
                     Width="420"
                     VerticalAlignment="Center"
@@ -94,8 +119,8 @@
                 <muxc:NavigationView
                     x:Name="Nav"
                     Grid.Row="0"
-                    PaneDisplayMode="Left"
-                    OpenPaneLength="264"
+                    PaneDisplayMode="Auto" ExpandedModeThresholdWidth="960" CompactModeThresholdWidth="500"
+                    OpenPaneLength="236" Margin="8,0,12,0"
                     CompactPaneLength="52"
                     IsBackButtonVisible="Collapsed"
                     IsSettingsVisible="True"
@@ -278,7 +303,7 @@
                         </muxc:NavigationViewItem>
                     </muxc:NavigationView.FooterMenuItems>
 
-                    <Grid>
+                    <Grid Background="{ThemeResource GlassWash}" BorderBrush="{ThemeResource GlassRim}" BorderThickness="1" CornerRadius="20">
                         <Frame x:Name="ContentFrame" />
                         <!-- Non-blocking notes and faults: never a dialog. -->
                         <muxc:InfoBar
@@ -292,22 +317,24 @@
                             CloseButtonClick="OnStatusClosed" />
                     </Grid>
                 </muxc:NavigationView>
+                <Border x:Name="PinInsertion" Height="3" CornerRadius="1.5" HorizontalAlignment="Left"
+                        VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed"
+                        Background="{ThemeResource AccentFillColorDefaultBrush}" />
 
-                <!-- Player bar on the window's Mica, a hairline above it:
-                     now playing (left) | transport over the scrubber (center) | volume (right). -->
+                <!-- One floating acrylic transport across the shell. -->
                 <Grid
                     x:Name="PlayerBar"
                     Grid.Row="1"
-                    Height="84"
-                    Padding="12,0"
+                    Height="88" Margin="12,10,12,12"
+                    CornerRadius="24" BorderThickness="1" BorderBrush="{ThemeResource GlassEdge}"
+                    Background="{ThemeResource PlayerGlass}" Padding="16,0"
                     ColumnSpacing="16"
                     SizeChanged="OnPlayerBarSizeChanged">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" MinWidth="200" />
-                        <ColumnDefinition Width="2*" MaxWidth="620" />
-                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" MinWidth="164" />
+                        <ColumnDefinition Width="1.8*" MaxWidth="620" />
+                        <ColumnDefinition Width="*" x:Name="OutputColumn" />
                     </Grid.ColumnDefinitions>
-                    <Border Grid.ColumnSpan="3" Height="1" Margin="-12,0" VerticalAlignment="Top" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
                     <Grid ColumnSpacing="12" VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
@@ -315,7 +342,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Border Width="56" Height="56" CornerRadius="8" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Tapped="OnNowPlayingTapped" ToolTipService.ToolTip="Now Playing">
+                        <Border x:Name="PlayerSleeve" Width="56" Height="56" CornerRadius="14" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Tapped="OnNowPlayingTapped" ToolTipService.ToolTip="Now Playing">
                             <Grid>
                                 <FontIcon x:Name="CoverGlyph" Glyph="&#xE8D6;" FontSize="18" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                                 <Image x:Name="CoverImage" helpers:Art.Pixels="56" Stretch="UniformToFill" />
@@ -369,6 +396,7 @@
                     </Grid>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <Viewbox Height="40" StretchDirection="DownOnly" Stretch="Uniform">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
                             <ToggleButton
                                 x:Name="ShuffleButton"
@@ -410,7 +438,7 @@
                                 <controls:SkipIcon x:Name="SkipBackIcon" Direction="Back" Seconds="10" Width="18" Height="18" />
                             </Button>
                             <Button
-                                x:Name="PlayPauseButton"
+                                x:Name="PlayPauseButton" Background="{ThemeResource GlassAccent}"
                                 Width="40"
                                 Height="40"
                                 Padding="0"
@@ -465,6 +493,7 @@
                                 <FontIcon x:Name="RepeatIcon" Glyph="&#xE8EE;" FontSize="14" />
                             </ToggleButton>
                         </StackPanel>
+                        </Viewbox>
                         <Grid ColumnSpacing="10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="40" />

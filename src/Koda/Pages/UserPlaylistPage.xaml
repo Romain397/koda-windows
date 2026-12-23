@@ -13,55 +13,87 @@
             IsItemClickEnabled="True"
             ItemClick="OnTrackClick"
             ItemContainerStyle="{StaticResource CatalogRowStyle}"
-            ItemTemplate="{StaticResource AlbumTrackRowTemplate}">
+            ItemTemplate="{StaticResource TrackRowTemplate}">
             <ListView.Header>
                 <StackPanel Padding="12,16,12,16" Spacing="20">
-                    <Grid ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <Border x:Name="MosaicTile" Width="232" Height="232" CornerRadius="16">
-                            <Grid x:Name="Mosaic">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="*" />
-                                </Grid.RowDefinitions>
-                                <FontIcon x:Name="MosaicGlyph" Grid.ColumnSpan="2" Grid.RowSpan="2" Glyph="&#xE8FD;" FontSize="74" />
-                            </Grid>
-                        </Border>
-
-                        <StackPanel Grid.Column="1" VerticalAlignment="Bottom" Spacing="6">
-                            <TextBlock Text="Your playlist" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <TextBlock x:Name="HeroTitle" Style="{ThemeResource TitleLargeTextBlockStyle}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="HeroDetail" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
-                                <Button x:Name="PlayButton" Style="{ThemeResource AccentButtonStyle}" Click="OnPlayClick" Padding="18,7">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon Glyph="&#xF5B0;" FontSize="14" />
-                                        <TextBlock Text="Play" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="ShuffleButton" Click="OnShuffleClick" Padding="18,7">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon Glyph="&#xE8B1;" FontSize="14" />
-                                        <TextBlock Text="Shuffle" />
-                                    </StackPanel>
-                                </Button>
-                                <controls:DownloadButton x:Name="DownloadButton" />
-                                <Button x:Name="MoreButton" Padding="10,7" ToolTipService.ToolTip="More" AutomationProperties.Name="More playlist actions">
-                                    <FontIcon Glyph="&#xE712;" FontSize="14" />
-                                </Button>
+                    <Grid x:Name="CollectionHeader" CornerRadius="23" BorderBrush="{ThemeResource GlassEdge}" BorderThickness="1"
+                          Background="{ThemeResource CanvasBase}">
+                        <Rectangle IsHitTestVisible="False">
+                            <Rectangle.Fill><ImageBrush x:Name="HeaderArt" Stretch="UniformToFill" /></Rectangle.Fill>
+                        </Rectangle>
+                        <Rectangle Fill="{ThemeResource HeroVeil}" IsHitTestVisible="False" />
+                        <Grid ColumnSpacing="20" RowSpacing="14" Padding="18">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Border x:Name="MosaicTile" Grid.RowSpan="2" Width="182" Height="182" CornerRadius="20" BorderThickness="1" BorderBrush="{ThemeResource GlassEdge}">
+                                <Grid x:Name="Mosaic">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <FontIcon x:Name="MosaicGlyph" Grid.ColumnSpan="2" Grid.RowSpan="2" Glyph="&#xE8FD;" FontSize="74" />
+                                </Grid>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Bottom" Spacing="4">
+                                <TextBlock Text="YOUR PLAYLIST" FontSize="11" FontWeight="SemiBold" CharacterSpacing="160" Foreground="{ThemeResource ArtSecondary}" />
+                                <TextBlock x:Name="HeroTitle" FontSize="36" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="HeroDetail" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource ArtSecondary}" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
-                        </StackPanel>
+                            <Viewbox x:Name="CollectionActions" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Left"
+                                     VerticalAlignment="Top" StretchDirection="DownOnly">
+                                <StackPanel Spacing="8">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="PlayButton" Style="{ThemeResource AccentButtonStyle}" Background="{ThemeResource GlassAccent}" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" Click="OnPlayClick" CornerRadius="20" Padding="16,8">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon Glyph="&#xF5B0;" FontSize="14" />
+                                                <TextBlock Text="Play" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="ShuffleButton" Click="OnShuffleClick" CornerRadius="20" Padding="16,8">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon Glyph="&#xE8B1;" FontSize="14" />
+                                                <TextBlock Text="Shuffle" />
+                                            </StackPanel>
+                                        </Button>
+                                        <controls:DownloadButton x:Name="DownloadButton" />
+                                        <Button x:Name="MoreButton" Padding="10,7" ToolTipService.ToolTip="More" AutomationProperties.Name="More playlist actions">
+                                            <FontIcon Glyph="&#xE712;" FontSize="14" />
+                                        </Button>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Viewbox>
+                        </Grid>
                     </Grid>
 
-                    <!-- An empty playlist keeps its name, covers and actions; the way out sits under them. -->
+                    <Grid x:Name="OrderBar" Visibility="Collapsed" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Drag songs to reorder" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <ProgressRing x:Name="Ordering" Grid.Column="1" Width="18" Height="18" IsActive="False" Visibility="Collapsed"
+                                      AutomationProperties.Name="Updating song order" />
+                        <ToggleButton x:Name="SortCombined" Grid.Column="2" CornerRadius="18" Padding="14,7"
+                                      Click="OnSortClick" AutomationProperties.Name="Sort by artist and album"
+                                      ToolTipService.ToolTip="Keep sorted by artist, then album. Drag a song to return to manual order.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE8CB;" FontSize="14" />
+                                <TextBlock Text="Artist + album" />
+                            </StackPanel>
+                        </ToggleButton>
+                    </Grid>
                     <controls:ErrorState x:Name="Empty" Visibility="Collapsed" Margin="0,32,0,32" />
                 </StackPanel>
             </ListView.Header>

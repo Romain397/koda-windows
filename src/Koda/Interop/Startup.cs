@@ -45,6 +45,7 @@ internal static class Startup
     /// <summary>Writes or removes the Run entry. Returns false when Windows refused.</summary>
     public static bool Apply(bool enabled)
     {
+        if (Program.IsPreview) return false;
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(RunKey, writable: true);

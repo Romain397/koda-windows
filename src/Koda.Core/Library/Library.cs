@@ -9,6 +9,8 @@ namespace Koda.Core;
 /// <summary>A playlist the listener made.</summary>
 public sealed record UserPlaylist(Guid Id, string Name, Song[] Songs, DateTimeOffset Created, DateTimeOffset Modified)
 {
+    public bool AutoSort { get; init; }
+
     public static UserPlaylist Create(string name, Song[] songs, DateTimeOffset created) =>
         new(Guid.NewGuid(), name, songs, created, created);
 
@@ -157,19 +159,19 @@ public sealed class Library
     });
 
     /// <summary>Place a pin before or after another pin in the active library.</summary>
-    public void MovePinnedPlaylist(PlaylistReference playlist, PlaylistReference anchor, bool after) => Edit(s =>
+    public void MovePinnedPlaylist(PlaylistReference playlist, PlaylistReference anchor, bool after) => TryEdit(s =>
     {
         var pins = s.PinnedPlaylists;
         var from = pins.FindIndex(playlist.SamePlaylist);
         var anchorIndex = pins.FindIndex(anchor.SamePlaylist);
-        if (from < 0 || anchorIndex < 0 || from == anchorIndex) return;
+        if (from < 0 || anchorIndex < 0 || from == anchorIndex) return false;
 
-        var to = anchorIndex + (after ? 1 : 0);
-        if (from < to) to--;
-        if (from == to) return;
+        var to = PlaylistOrder.Destination(from, anchorIndex, after);
+        if (from == to) return false;
         var pin = pins[from];
         pins.RemoveAt(from);
         pins.Insert(to, pin);
+        return true;
     });
 
     public PlaylistReference? ResolvePlaylist(PlaylistReference playlist)
@@ -467,7 +469,11 @@ public sealed class Library
             var known = p.Songs.Select(s => s.Id).ToHashSet();
             var fresh = Unique(songs).Where(s => !known.Contains(s.Id)).ToArray();
             added = fresh.Length;
-            return p with { Songs = [.. p.Songs, .. fresh] };
+            if (added == 0) return p;
+            Song[] combined = [.. p.Songs, .. fresh];
+            if (p.AutoSort)
+                combined = Array.ConvertAll(PlaylistOrder.SortedIndices(combined, PlaylistSort.Artist), i => combined[i]);
+            return p with { Songs = combined };
         });
         return added;
     }
@@ -492,7 +498,31 @@ public sealed class Library
         var insertAt = Math.Min(Math.Max(destination, 0), songs.Count) - valid.Count(i => i < destination);
         foreach (var index in valid.Reverse()) songs.RemoveAt(index);
         songs.InsertRange(insertAt, moving);
-        return p with { Songs = [.. songs] };
+        return p with { Songs = [.. songs], AutoSort = false };
+    });
+
+    public bool ReorderPlaylist(UserPlaylist expected, int[] order, bool autoSort = false) => TryEdit(s =>
+    {
+        var index = s.UserPlaylists.FindIndex(p => ReferenceEquals(p, expected));
+        if (index < 0 || (!PlaylistOrder.Validate(expected.Songs.Length, order) && expected.AutoSort == autoSort)) return false;
+        s.UserPlaylists[index] = expected with
+        {
+            AutoSort = autoSort,
+            Songs = Array.ConvertAll(order, i => expected.Songs[i]),
+            Modified = DateTimeOffset.Now,
+        };
+        return true;
+    });
+
+    public bool AutoSortEnabled(string id)
+    {
+        lock (_lock) return _s.SortedPlaylists.Contains(Parsing.Pages.PlaylistId(id));
+    }
+
+    public void SetAutoSort(string id, bool enabled) => TryEdit(s =>
+    {
+        var key = Parsing.Pages.PlaylistId(id);
+        return enabled ? s.SortedPlaylists.Add(key) : s.SortedPlaylists.Remove(key);
     });
 
     private void EditPlaylist(Guid id, Func<UserPlaylist, UserPlaylist> change) => Edit(s =>
@@ -614,6 +644,7 @@ public sealed class Library
         public List<string> Searches { get; set; } = [];
         public List<UserPlaylist> UserPlaylists { get; set; } = [];
         public List<PlaylistReference> PinnedPlaylists { get; set; } = [];
+        public HashSet<string> SortedPlaylists { get; set; } = [];
         public Dictionary<string, SongStats> SongStats { get; set; } = [];
         public Dictionary<string, double> DailyListening { get; set; } = [];
         public Dictionary<string, double> LyricsOffsets { get; set; } = [];
@@ -748,6 +779,7 @@ public sealed class Library
         s.Searches ??= [];
         s.UserPlaylists ??= [];
         s.PinnedPlaylists ??= [];
+        s.SortedPlaylists ??= [];
         s.SongStats ??= [];
         s.DailyListening ??= [];
         s.LyricsOffsets ??= [];
@@ -759,11 +791,17 @@ public sealed class Library
         return s;
     }
 
-    private void Edit(Action<Snapshot> change)
+    private void Edit(Action<Snapshot> change) => TryEdit(s =>
+    {
+        change(s);
+        return true;
+    });
+
+    private bool TryEdit(Func<Snapshot, bool> change)
     {
         lock (_lock)
         {
-            change(_s);
+            if (!change(_s)) return false;
             SaveLocked();
         }
         // Each listener on its own: one that throws (a page torn down mid-call) must not keep
@@ -779,6 +817,7 @@ public sealed class Library
                 // A listener that throws must not undo the change or silence the rest.
             }
         }
+        return true;
     }
 
     /// <summary>A change that came from the account, not the listener: saved, but not announced.</summary>
@@ -867,6 +906,7 @@ public sealed class Library
             s.Searches = restored.Searches;
             s.UserPlaylists = restored.UserPlaylists;
             s.PinnedPlaylists = restored.PinnedPlaylists;
+            s.SortedPlaylists = restored.SortedPlaylists;
             s.SongStats = restored.SongStats;
             s.DailyListening = restored.DailyListening;
             s.LyricsOffsets = restored.LyricsOffsets;

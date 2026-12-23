@@ -18,8 +18,18 @@ public record Artwork(Uri Url, int Width = 0, int Height = 0)
     /// </summary>
     public Uri Resized(int pixels)
     {
+        if (!Url.IsAbsoluteUri || Url.Scheme != "https") return Url;
+        // Keep the 16:9 crop when it is already large enough. A bare HQ frame
+        // can contain baked-in black bars on both sides of the actual video.
+        if (pixels >= 256 && Url.Host == "i.ytimg.com"
+            && Regex.IsMatch(Url.AbsolutePath, @"^/vi/[\w-]{11}/(?:mq|hq)?default\.jpg$"))
+        {
+            if (Width >= 320 && Height >= 180 && IsLandscape && Url.Query.Length > 0) return Url;
+            return new Uri(Url, pixels <= 400 ? "mqdefault.jpg" : "hqdefault.jpg");
+        }
+        if (!Url.Host.EndsWith(".googleusercontent.com", StringComparison.OrdinalIgnoreCase)
+            && !Url.Host.EndsWith(".ggpht.com", StringComparison.OrdinalIgnoreCase)) return Url;
         var s = Url.ToString();
-        if (!(s.Contains("googleusercontent.com") || s.Contains("ggpht.com"))) return Url;
         var separator = s.LastIndexOf('=');
         if (separator < 0) return Url;
         var head = s[..separator];

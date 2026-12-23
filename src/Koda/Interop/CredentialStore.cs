@@ -16,8 +16,9 @@ namespace Koda.Interop;
 /// A value that doesn't fit is split across numbered credentials, and the target keeps a short
 /// manifest naming how many; small values (Last.fm's key) stay one credential, as before.
 /// </summary>
-internal sealed class CredentialStore(string target) : ISecretStore
+internal sealed class CredentialStore(string name) : ISecretStore
 {
+    private readonly string target = Program.IsPreview ? "Preview/" + name : name;
     private const int GenericType = 1;
     private const int PersistLocalMachine = 2;
     private const int NotFound = 1168;
@@ -194,8 +195,15 @@ internal sealed class CredentialStore(string target) : ISecretStore
             }
 
             var bytes = new byte[credential.CredentialBlobSize];
-            Marshal.Copy(credential.CredentialBlob, bytes, 0, bytes.Length);
-            return Encoding.UTF8.GetString(bytes);
+            try
+            {
+                Marshal.Copy(credential.CredentialBlob, bytes, 0, bytes.Length);
+                return Encoding.UTF8.GetString(bytes);
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes);
+            }
         }
         finally
         {
@@ -227,7 +235,8 @@ internal sealed class CredentialStore(string target) : ISecretStore
         finally
         {
             // The blob held the session: it is wiped before it is freed.
-            Marshal.Copy(new byte[bytes.Length], 0, blob, bytes.Length);
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes);
+            Marshal.Copy(bytes, 0, blob, bytes.Length);
             Marshal.FreeHGlobal(blob);
         }
     }

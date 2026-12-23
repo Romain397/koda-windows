@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json.Nodes;
 using Koda.Core.Parsing;
 
@@ -43,12 +42,7 @@ public sealed class InnerTubeClient : IDisposable
         _gate = gate ?? new RateGate();
         _accounts = accounts;
         _ownsHttp = http is null;
-        _http = http ?? new HttpClient(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            MaxConnectionsPerServer = 6,
-            UseCookies = false,
-        }) { Timeout = TimeSpan.FromSeconds(20) };
+        _http = http ?? YouTubeMusic.NewSessionHttp();
     }
 
     /// <summary>
@@ -95,7 +89,7 @@ public sealed class InnerTubeClient : IDisposable
         HttpResponseMessage response;
         try
         {
-            response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellation);
+            response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellation).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
@@ -193,7 +187,7 @@ public sealed class InnerTubeClient : IDisposable
         HttpResponseMessage response;
         try
         {
-            response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellation);
+            response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellation).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
@@ -258,6 +252,7 @@ public sealed class InnerTubeClient : IDisposable
     public async Task PingAsync(Uri url, string referer, string origin = SapisidHash.MusicOrigin,
         CancellationToken cancellation = default)
     {
+        if (!HistoryPing.IsTrackingUrl(url)) throw new ArgumentException("Invalid tracking URL.", nameof(url));
         var ticket = _accounts?.Ticket();
         if (ticket?.Cookies.Sapisid is null) throw MusicException.SignedOut();
 

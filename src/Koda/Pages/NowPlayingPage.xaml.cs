@@ -48,7 +48,6 @@ public sealed partial class NowPlayingPage : Page
     private bool _queueRefreshPending;
     private Song? _displayedSong;
     private PlaylistReference? _shownPlaylist;
-    private string? _paletteFor;
     private bool _wide = true;
     private bool _scrubbing;
     private bool _dragging;
@@ -168,7 +167,7 @@ public sealed partial class NowPlayingPage : Page
         EnergySaver.Changed -= OnEnergySaverChanged;
         _lyrics?.Pause();
         _lyricsFor = null;
-        _paletteFor = null;
+        Backdrop.Clear(PlayingArt);
         _displayedSong = null;
         _undoTimer.Stop();
         _cleared = null;
@@ -237,6 +236,7 @@ public sealed partial class NowPlayingPage : Page
         if (song is null)
         {
             _displayedSong = null;
+            Backdrop.Clear(PlayingArt);
             return;
         }
 
@@ -249,10 +249,9 @@ public sealed partial class NowPlayingPage : Page
             SkipBackButton.IsEnabled = SkipForwardButton.IsEnabled = true;
             Art.SetSource(Cover, song.Artwork);
             Art.SetSource(CompactCoverImage, song.Artwork);
-            Art.SetSource(BackdropArt, song.Artwork);
+            Backdrop.Paint(PlayingArt, song.Artwork);
             FailureBanner.Visibility = Visibility.Collapsed;
             UpdateLike();
-            _ = PaintAsync(song);
         }
         OnPositionTick();
         if (LyricsOpen) _ = LoadLyricsAsync(song);
@@ -327,54 +326,12 @@ public sealed partial class NowPlayingPage : Page
         UpdateLyricsPlayback();
         UpdateLyricsPosition();
     }
-    /// <summary>The background takes the cover's three strongest colours.</summary>
-    private async System.Threading.Tasks.Task PaintAsync(Song song)
-    {
-        if (_paletteFor == song.Id) return;
-        _paletteFor = song.Id;
-        // The last song's tint goes at once; the blurred cover carries the page meanwhile.
-        Fade(BlobA, 0);
-        Fade(BlobB, 0);
-        if (await ArtAccent.PaletteAsync(song.Artwork) is not { Length: >= 2 } palette || !_active || _paletteFor != song.Id)
-        {
-            return;
-        }
-
-        BlobAColor.Color = palette[0];
-        BlobAFade.Color = Windows.UI.Color.FromArgb(0, palette[0].R, palette[0].G, palette[0].B);
-        BlobBColor.Color = palette[1];
-        BlobBFade.Color = Windows.UI.Color.FromArgb(0, palette[1].R, palette[1].G, palette[1].B);
-        Fade(BlobA, 0.55);
-        Fade(BlobB, 0.45);
-    }
-
-    /// <summary>A plain storyboard fade. [scar] An OpacityTransition on these drifting
-    /// rectangles fails the whole page's XAML load (XamlParseException at InitializeComponent).</summary>
-    private void Fade(UIElement element, double to)
-    {
-        if (!SystemMotion)
-        {
-            element.Opacity = to;
-            return;
-        }
-
-        var animation = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
-        {
-            To = to,
-            Duration = TimeSpan.FromMilliseconds(800),
-        };
-        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(animation, element);
-        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, "Opacity");
-        var story = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        story.Children.Add(animation);
-        story.Begin();
-    }
-
     private void UpdateLike()
     {
         var liked = Playback.CurrentSong is { } song && App.Library.IsLiked(song);
         LikeIcon.Glyph = liked ? "" : "";
-        LikeIcon.Foreground = new SolidColorBrush(liked ? Windows.UI.Color.FromArgb(255, 0xFF, 0x4F, 0x8B) : Colors.White);
+        if (liked) LikeIcon.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0xF5, 0x39, 0x74));
+        else LikeIcon.ClearValue(IconElement.ForegroundProperty);
         var label = liked ? "Remove from Liked" : "Add to Liked";
         ToolTipService.SetToolTip(LikeButton, label);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LikeButton, label);
@@ -815,12 +772,6 @@ public sealed partial class NowPlayingPage : Page
 
     private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        // The blooms are larger than the page so their edges never show as they drift.
-        var mx = e.NewSize.Width * 0.35;
-        var my = e.NewSize.Height * 0.35;
-        BlobA.Margin = BlobB.Margin = new Thickness(-mx, -my, -mx, -my);
-        // The blurred cover a little larger than the page, so its soft edges stay out of view.
-        BackdropArt.Margin = new Thickness(-e.NewSize.Width * 0.12, -e.NewSize.Height * 0.12, -e.NewSize.Width * 0.12, -e.NewSize.Height * 0.12);
         var wide = e.NewSize.Width >= 900 && e.NewSize.Height >= 560;
         if (wide != _wide)
         {
@@ -847,7 +798,8 @@ public sealed partial class NowPlayingPage : Page
         if (_wide)
         {
             PanelColumn.Width = open ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
-            Layout.ColumnSpacing = open ? 64 : 0;
+            Layout.ColumnSpacing = open ? 36 : 0;
+            QueuePanel.Padding = new Thickness(18);
             CoverBox.Visibility = Visibility.Visible;
             CoverRow.Height = new GridLength(1, GridUnitType.Star);
             NarrowQueueRow.Height = new GridLength(0);
@@ -857,6 +809,7 @@ public sealed partial class NowPlayingPage : Page
         {
             PanelColumn.Width = new GridLength(0);
             Layout.ColumnSpacing = 0;
+            QueuePanel.Padding = new Thickness(12, 8, 12, 0);
             CoverBox.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
             CoverRow.Height = open ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             NarrowQueueRow.Height = open ? new GridLength(1, GridUnitType.Star) : new GridLength(0);

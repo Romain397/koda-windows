@@ -22,7 +22,7 @@ namespace Koda.Interop;
 public static class SingleInstance
 {
     /// <summary>Stable for the life of the app; the shell keys the running instance on it.</summary>
-    private const string Key = "Koda.Desktop.Primary";
+    private static string Key => Program.IsPreview ? "Koda.Desktop.Preview" : "Koda.Desktop.Primary";
 
     private static int _pending;
     private static Action? _handler;
@@ -123,7 +123,7 @@ public static class SingleInstance
 
     private static string ActivationDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Koda", "activations");
+            Program.IsPreview ? "KodaPreview" : "Koda", "activations");
 
     private static void LeaveArguments(string[] args)
     {

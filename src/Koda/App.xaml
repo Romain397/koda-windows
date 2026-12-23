@@ -11,16 +11,112 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="CanvasBase" Color="#070709" />
+                    <SolidColorBrush x:Key="GlassWash" Color="#0D0D11" />
+                    <SolidColorBrush x:Key="GlassTile" Color="#0FFFFFFF" />
+                    <SolidColorBrush x:Key="GlassRim" Color="#1BFFFFFF" />
+                    <SolidColorBrush x:Key="GlassAccent" Color="#C4B5FD" />
+                    <SolidColorBrush x:Key="ArtControl" Color="#22FFFFFF" />
+                    <SolidColorBrush x:Key="ArtSecondary" Color="#EDFFFFFF" />
+                    <SolidColorBrush x:Key="PlaySurface" Color="#F9FAFF" />
+                    <SolidColorBrush x:Key="PlayInk" Color="#101016" />
+                    <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#C4B5FD" />
+                    <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#D9D0FF" />
+                    <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#1B1330" />
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#C4B5FD" />
+                    <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#1B1330" />
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#DED6FF" />
+                    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#1B1330" />
+                    <SolidColorBrush x:Key="SliderThumbBackground" Color="#C4B5FD" />
+                    <SolidColorBrush x:Key="SliderTrackValueFill" Color="#C4B5FD" />
+                    <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#24C4B5FD" />
+                    <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#C4B5FD" />
+                    <LinearGradientBrush x:Key="GlassEdge" StartPoint="0,0" EndPoint="1,0.65">
+                        <GradientStop Color="#33FFFFFF" />
+                        <GradientStop Color="#0DFFFFFF" Offset="0.46" />
+                        <GradientStop Color="#1FFFFFFF" Offset="1" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="HeroVeil" StartPoint="0,0" EndPoint="1,0.65">
+                        <GradientStop Color="#A106060A" />
+                        <GradientStop Color="#BA06060B" Offset="0.46" />
+                        <GradientStop Color="#9606060A" Offset="1" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="PlaybackVeil" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#9604080F" />
+                        <GradientStop Color="#9B04080F" Offset="0.46" />
+                        <GradientStop Color="#AD04080F" Offset="1" />
+                    </LinearGradientBrush>
+                    <AcrylicBrush x:Key="PlayerGlass" TintColor="#101014" TintOpacity="0.88" FallbackColor="#101014" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="CanvasBase" Color="#F1F2F7" />
+                    <SolidColorBrush x:Key="GlassWash" Color="#FEFEFF" />
+                    <SolidColorBrush x:Key="GlassTile" Color="#A8F0F1F8" />
+                    <SolidColorBrush x:Key="GlassRim" Color="#1A24194A" />
+                    <SolidColorBrush x:Key="GlassAccent" Color="#5938C2" />
+                    <SolidColorBrush x:Key="ArtControl" Color="#85FFFFFF" />
+                    <SolidColorBrush x:Key="ArtSecondary" Color="#D51A1728" />
+                    <SolidColorBrush x:Key="PlaySurface" Color="#191627" />
+                    <SolidColorBrush x:Key="PlayInk" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#5D40C3" />
+                    <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#4F32AF" />
+                    <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#5D40C3" />
+                    <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#4F32AF" />
+                    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="SliderThumbBackground" Color="#5938C2" />
+                    <SolidColorBrush x:Key="SliderTrackValueFill" Color="#5938C2" />
+                    <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#18603FE2" />
+                    <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#5D40C3" />
+                    <LinearGradientBrush x:Key="GlassEdge" StartPoint="0,0" EndPoint="1,0.65">
+                        <GradientStop Color="#28FFFFFF" />
+                        <GradientStop Color="#242C2555" Offset="0.46" />
+                        <GradientStop Color="#162C2555" Offset="1" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="HeroVeil" StartPoint="0,0" EndPoint="1,0.65">
+                        <GradientStop Color="#B5FFFFFF" />
+                        <GradientStop Color="#D2FFFFFF" Offset="0.46" />
+                        <GradientStop Color="#A3FFFFFF" Offset="1" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="PlaybackVeil" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#B8FBFBFF" />
+                        <GradientStop Color="#C8FBFBFF" Offset="0.46" />
+                        <GradientStop Color="#D5FBFBFF" Offset="1" />
+                    </LinearGradientBrush>
+                    <AcrylicBrush x:Key="PlayerGlass" TintColor="#FFFFFF" TintOpacity="0.88" FallbackColor="#FFFFFF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="GlassEdge" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="HeroVeil" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="PlaybackVeil" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ArtSecondary" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="ArtControl" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="PlaySurface" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="PlayInk" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="CanvasBase" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="GlassWash" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="GlassTile" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="GlassRim" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="GlassAccent" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="PlayerGlass" Color="{ThemeResource SystemColorWindowColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <CornerRadius x:Key="ControlCornerRadius">10</CornerRadius>
+            <CornerRadius x:Key="OverlayCornerRadius">18</CornerRadius>
             <helpers:SecondsTextConverter x:Key="SecondsText" />
             <helpers:BoolToVisibilityConverter x:Key="BoolToVisibility" />
 
             <!-- Koda-rounder geometry: the 12/20/28 pattern. -->
-            <CornerRadius x:Key="CoverRadius">12</CornerRadius>
-            <CornerRadius x:Key="ThumbRadius">6</CornerRadius>
+            <CornerRadius x:Key="CoverRadius">18</CornerRadius>
+            <CornerRadius x:Key="ThumbRadius">10</CornerRadius>
 
             <!-- Dense catalog rows: 56 tall, no hover inflation. -->
             <Style x:Key="CatalogRowStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                 <Setter Property="MinHeight" Value="56" />
+                <Setter Property="CornerRadius" Value="12" />
                 <Setter Property="Padding" Value="12,0" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             </Style>
@@ -71,7 +167,7 @@
 
             <!-- A numbered track row (album, playlist): #, title/artist, album, duration. -->
             <DataTemplate x:Key="TrackRowTemplate">
-                <Grid Height="56" ColumnSpacing="12">
+                <Grid Height="56" ColumnSpacing="12" Background="Transparent" helpers:PlaylistDrag.Handle="True">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="28" />
                         <ColumnDefinition Width="40" />
@@ -135,7 +231,7 @@
             <!-- Cards: covers are the only objects, on shelves only. -->
             <DataTemplate x:Key="SquareCardTemplate">
                 <StackPanel Width="160" Spacing="2">
-                    <Border Width="160" Height="160" CornerRadius="{StaticResource CoverRadius}" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Margin="0,0,0,6">
+                    <Border helpers:GlassMotion.Lift="True" Width="160" Height="160" CornerRadius="{StaticResource CoverRadius}" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Margin="0,0,0,6">
                         <Grid>
                             <FontIcon Glyph="&#xE93C;" FontSize="28" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                             <Image helpers:Art.Pixels="160" helpers:Art.Source="{Binding Artwork}" Stretch="UniformToFill" />
@@ -148,7 +244,7 @@
 
             <DataTemplate x:Key="RoundCardTemplate">
                 <StackPanel Width="160" Spacing="2">
-                    <Border Width="160" Height="160" CornerRadius="80" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Margin="0,0,0,6">
+                    <Border helpers:GlassMotion.Lift="True" Width="160" Height="160" CornerRadius="80" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Margin="0,0,0,6">
                         <Grid>
                             <FontIcon Glyph="&#xE77B;" FontSize="28" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                             <Image helpers:Art.Pixels="160" helpers:Art.Source="{Binding Artwork}" Stretch="UniformToFill" />
